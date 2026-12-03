@@ -87,6 +87,7 @@ const IDENTITY_STORES: IdentityStore[] = [
   // over the cap needs nothing here.
   { file: "deleted-branches.json", merge: "id-merge" },
   { file: "pr-review-drafts.json", merge: "inner-key" },
+  { file: "pr-viewed-files.json", merge: "inner-key" },
   { file: "review-notes.json", merge: "inner-key" },
   { file: "automation-dismissals.json", merge: "inner-key" },
   { file: "own-comments-digest.json", merge: "inner-key" },

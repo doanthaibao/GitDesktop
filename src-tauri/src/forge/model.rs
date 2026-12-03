@@ -28,6 +28,10 @@ pub struct RemoteListFilter {
     pub assigned_to_me: bool,
     #[serde(default)]
     pub review_requested_me: bool,
+    /// Merge requests the viewer has approved. GitLab-only (`approved_by_usernames[]`);
+    /// AND-ed onto every leg rather than joining the "mine" union.
+    #[serde(default)]
+    pub approved_by_me: bool,
     /// Org-qualified team slugs ("org/slug"), already validated against the viewer's
     /// teams. A slug GitHub can't resolve zeroes the ENTIRE OR group it sits in rather
     /// than contributing nothing (measured on `team-review-requested:` — 62 hits drop
@@ -45,6 +49,7 @@ impl RemoteListFilter {
     pub fn is_empty(&self) -> bool {
         !self.assigned_to_me
             && !self.review_requested_me
+            && !self.approved_by_me
             && self.teams.is_empty()
             && self.authors.is_empty()
             && self.labels.is_empty()
@@ -362,6 +367,10 @@ pub struct Implemented {
     /// since my review / reviewed). GitHub-only — it rests on the `reviewed-by:`
     /// search qualifier.
     pub review_grouping: bool,
+    /// Marking and filtering the MR list by the viewer's own approval. GitLab-only:
+    /// its list endpoint filters on `approved_by_usernames[]` on every tier, and
+    /// GitHub answers the same question through `review_grouping`.
+    pub mr_approved_marks: bool,
 }
 
 impl Implemented {
@@ -435,6 +444,7 @@ impl Implemented {
             list_filter_author: true,
             list_filter_team: true,
             review_grouping: true,
+            mr_approved_marks: false,
         }
     }
 
@@ -504,6 +514,7 @@ impl Implemented {
             list_filter_author: false,
             list_filter_team: false,
             review_grouping: false,
+            mr_approved_marks: false,
         }
     }
 
@@ -606,6 +617,7 @@ impl Implemented {
                 list_filter_author: true,
                 list_filter_team: false,
                 review_grouping: false,
+                mr_approved_marks: true,
             },
             // Bitbucket Cloud: PRs, pipelines, repo actions, publish, the repo-settings
             // surface, and the PR-write set are wired over direct HTTP — the flags below
@@ -1620,6 +1632,9 @@ mod tests {
         // and reviewed-by axes have no analogue there.
         let gl = Implemented::for_provider(Provider::GitLab);
         assert!(gl.list_filter_mine && !gl.list_filter_team && !gl.review_grouping);
+        // The viewer's own approval is GitLab's one review axis on the list.
+        assert!(gl.mr_approved_marks && !gh.mr_approved_marks);
+        assert!(!Implemented::none().mr_approved_marks);
         assert!(gl.list_filter_author);
         // Bitbucket is the one provider whose author axis is off while another
         // provider's is on — the flag exists to carry exactly that split.
@@ -1667,6 +1682,7 @@ mod tests {
         for axis in [
             serde_json::json!({"assignedToMe": true}),
             serde_json::json!({"reviewRequestedMe": true}),
+            serde_json::json!({"approvedByMe": true}),
             serde_json::json!({"teams": ["octo/reviewers"]}),
             serde_json::json!({"authors": ["octocat"]}),
             serde_json::json!({"labels": ["bug"]}),

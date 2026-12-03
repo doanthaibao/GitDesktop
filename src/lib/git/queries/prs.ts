@@ -1248,6 +1248,38 @@ export function usePrCommitDiff(
   });
 }
 
+/** A merge request's stored versions (GitLab), newest first. Each push adds one,
+ *  so the read rides the PR's own key and refreshes with it. */
+export function usePrVersions(
+  repo: string,
+  number: number | null,
+  lens: RemoteLens,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: ["repo", repo, "pr", lens, number, "versions"] as const,
+    queryFn: () => api.forgePrVersions(repo, number ?? 0, lens),
+    enabled: enabled && number !== null,
+    staleTime: 30_000,
+  });
+}
+
+/** The diff from one commit of a pull request to another. Sha-addressed, so an
+ *  answer never goes stale; `from: null` keeps the read idle. */
+export function usePrRangeDiff(
+  repo: string,
+  lens: RemoteLens,
+  from: string | null,
+  to: string | null,
+) {
+  return useQuery({
+    queryKey: ["repo", repo, "pr-range-diff", lens, from, to] as const,
+    queryFn: () => api.forgePrRangeDiff(repo, lens, from ?? "", to ?? ""),
+    enabled: from !== null && to !== null,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+}
+
 /** The commit-comments read {@link useCommitComments} spreads. */
 export const commitCommentsOptions = (
   repo: string,

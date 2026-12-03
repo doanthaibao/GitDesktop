@@ -19,6 +19,7 @@ pub mod jira;
 pub mod model;
 pub mod my_work;
 pub mod pr_content;
+pub mod pr_range;
 pub mod session;
 
 use crate::error::{AppError, AppResult};
@@ -1568,10 +1569,11 @@ pub async fn forge_pr_list_page(
 /// review / reviewed" grouping. A number ABSENT from the map means NOT reviewed, so
 /// the caller subtracts rather than expecting a row per PR.
 ///
-/// Short-circuits to an empty page for any non-open state and for every non-GitHub
-/// provider, before any call: a closed PR's review state drives no grouping, and the
-/// map rests on GitHub's `reviewed-by:` search qualifier, which has no GitLab or
-/// Bitbucket analogue (`reviewGrouping` is false there).
+/// Short-circuits to an empty page for any non-open state and for Bitbucket, before
+/// any call: a closed PR's review state drives nothing, and Bitbucket has no
+/// reviewed-by read. GitHub answers from its `reviewed-by:` search (`reviewGrouping`);
+/// GitLab answers with the merge requests the viewer APPROVED (`mrApprovedMarks`),
+/// project-wide and without a review time, so it marks rows but drives no grouping.
 #[tauri::command]
 pub async fn forge_pr_review_state(
     repo_path: String,
@@ -1584,9 +1586,8 @@ pub async fn forge_pr_review_state(
         return Ok(crate::github::pr_search::ReviewStatePage::empty());
     }
     match detect_non_github(&repo_path).await {
-        Some((Provider::GitLab | Provider::Bitbucket, _)) => {
-            Ok(crate::github::pr_search::ReviewStatePage::empty())
-        }
+        Some((Provider::Bitbucket, _)) => Ok(crate::github::pr_search::ReviewStatePage::empty()),
+        Some((Provider::GitLab, _)) => gitlab::approved_by_me_state(&repo_path).await,
         _ => {
             github::pr_review_state(&repo_path, &state, limit, lens.as_deref(), filter.as_ref())
                 .await

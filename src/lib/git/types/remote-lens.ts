@@ -9,6 +9,8 @@ export type RemoteLens = "origin" | "upstream";
 export interface RemoteListFilter {
   assignedToMe?: boolean;
   reviewRequestedMe?: boolean;
+  /** Merge requests the viewer approved — GitLab only (`mrApprovedMarks`). */
+  approvedByMe?: boolean;
   /** Org-qualified team slugs ("org/slug"), pre-validated against useMyTeams. */
   teams?: string[];
   authors?: string[];
@@ -16,7 +18,11 @@ export interface RemoteListFilter {
 }
 
 /** The boolean axes of {@link RemoteListFilter}, in canonical key order. */
-const REMOTE_LIST_FILTER_FLAGS = ["assignedToMe", "reviewRequestedMe"] as const;
+const REMOTE_LIST_FILTER_FLAGS = [
+  "assignedToMe",
+  "reviewRequestedMe",
+  "approvedByMe",
+] as const;
 
 /** The list-valued axes of {@link RemoteListFilter}, in canonical key order. */
 const REMOTE_LIST_FILTER_LISTS = ["teams", "authors", "labels"] as const;

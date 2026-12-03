@@ -262,6 +262,9 @@ export interface ForgeImplemented {
    *  look / not reviewed), which needs the per-PR review timestamps
    *  `forge_pr_review_state` returns — GitHub-only, so false elsewhere. */
   reviewGrouping: boolean;
+  /** Marking and filtering the merge request list by the viewer's own approval —
+   *  GitLab-only; `forge_pr_review_state` answers there with the approved set. */
+  mrApprovedMarks: boolean;
 }
 
 /** Provider-neutral analogue of `GhStatus` (accounts.ts): whether the hosted

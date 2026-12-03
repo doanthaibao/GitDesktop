@@ -1120,6 +1120,7 @@ mod tests {
         RemoteListFilter {
             assigned_to_me,
             review_requested_me,
+            approved_by_me: false,
             teams: own(teams),
             authors: own(authors),
             labels: own(labels),

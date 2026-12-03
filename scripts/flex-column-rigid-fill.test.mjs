@@ -3681,16 +3681,23 @@ const findingsOf = (files, opts) =>
   scan(files, opts)
     .findings.map((x) => `${x.rel} <${x.name}>`)
     .sort();
+// The compare view's placeholders sit under its notice, and its root is a
+// fragment, so its own RemotePrView mount is as rigid as they are.
+const PR_RANGE = "src/features/pulls/PrRangeCompare.tsx";
 const MOUNTS = {
   prCommit: "src/features/pulls/RemotePrView.tsx <PrCommitDetail>",
   placeholder: [
     "src/features/compare/BranchDiffView.tsx <DiffPlaceholder>",
     `${PR_COMMIT} <DiffPlaceholder>`,
     `${PR_COMMIT} <DiffPlaceholder>`,
+    `${PR_RANGE} <DiffPlaceholder>`,
+    `${PR_RANGE} <DiffPlaceholder>`,
+    `${PR_RANGE} <DiffPlaceholder>`,
+    "src/features/pulls/RemotePrView.tsx <PrRangeCompare>",
   ],
 };
 
-test("NC0: with both roots unfixed the scan names exactly the four mounts", {
+test("NC0: with both roots unfixed the scan names exactly the eight mounts", {
   skip: scanSkip,
 }, () => {
   assert.deepEqual(
@@ -3705,7 +3712,7 @@ test("NC1: PrCommitDetail's root back on h-full flags its RemotePrView mount", {
   assert.deepEqual(findingsOf(swapped(PR_ROOT)), [MOUNTS.prCommit]);
 });
 
-test("NC2: DiffPlaceholder's root without min-h-0 flags its three mounts", {
+test("NC2: DiffPlaceholder's root without min-h-0 flags its seven mounts", {
   skip: scanSkip,
 }, () => {
   assert.deepEqual(findingsOf(swapped(PLACEHOLDER_ROOT)), MOUNTS.placeholder);

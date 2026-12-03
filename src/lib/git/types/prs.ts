@@ -303,6 +303,16 @@ export interface PrCiStatus {
   ciStatus: CiStatus;
 }
 
+/** One stored version of a merge request (GitLab keeps one per push), newest
+ *  first on the wire. `index` is 1 at the oldest, GitLab's own "version N". */
+export interface PrVersion {
+  index: number;
+  headSha: string;
+  baseSha: string | null;
+  /** ISO-8601, or "" when the forge sent none. */
+  createdAt: string;
+}
+
 export interface PrCommitOut {
   oid: string;
   headline: string;

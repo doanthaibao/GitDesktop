@@ -379,6 +379,21 @@ export const capabilities: Capability[] = [
   {
     group: "Pull requests & review",
     label:
+      "GitLab merge requests you approved are marked in the list, with Approved by me / Not approved by me filters",
+  },
+  {
+    group: "Pull requests & review",
+    label:
+      "See only what changed since an earlier version (GitLab) or commit (GitHub) of a PR/MR",
+  },
+  {
+    group: "Pull requests & review",
+    label:
+      "Mark PR/MR files as viewed, with a progress count — a changed file goes back to unviewed",
+  },
+  {
+    group: "Pull requests & review",
+    label:
       "Open, Merged & Closed PR tabs — merged work kept apart from PRs closed without merging",
   },
   {

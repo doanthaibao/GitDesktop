@@ -1,4 +1,4 @@
-import { ClockIcon } from "@phosphor-icons/react";
+import { CheckIcon, ClockIcon } from "@phosphor-icons/react";
 import { type ComponentProps, type Ref, useMemo, useState } from "react";
 import { DetailRail, DetailRailRow } from "@/components/detail-rail";
 import { DiffStat } from "@/components/diff-stat";
@@ -57,6 +57,7 @@ import type {
   RemoteLens,
   ReviewThreadOut,
 } from "@/lib/git/types";
+import { eventToBinding } from "@/lib/hotkeys/binding";
 import { listKeyboardNav } from "@/lib/list-keyboard-nav";
 import type { ReviewDraft } from "@/lib/pulls/review-drafts";
 import { cn } from "@/lib/utils";
@@ -220,6 +221,14 @@ export function PrDiffFailedNotice({
   );
 }
 
+/** The viewer's per-file viewed marks, as the Files rail reads and writes them. */
+export interface PrFilesViewed {
+  isViewed: (path: string) => boolean;
+  /** False while the file's diff isn't in hand: a mark records the diff it saw. */
+  canMark: (path: string) => boolean;
+  onToggle: (path: string, viewed: boolean) => void;
+}
+
 /** The "Files" sub-tab: a file list down the left, the selected file's diff on
  *  the right. Presentational — the parent owns the selection + diff query
  *  and the file filter.
@@ -259,6 +268,7 @@ export function PrFilesPane({
   fileDiffLookup,
   mentions,
   blameRev,
+  viewed,
 }: {
   filter: FileListFilter<PrFile>;
   /** Rows to show as binary (`binaryRowPaths`: 0/0 forge counts over a marker
@@ -302,6 +312,8 @@ export function PrFilesPane({
   lineWidget?: LineWidget;
   /** PR head sha — pins the file-row Blame at the PR's tip. Omit to hide Blame. */
   blameRev?: string;
+  /** The viewer's per-file viewed marks. Absent = rows carry no mark. */
+  viewed?: PrFilesViewed;
 } & DiffThreadWiring) {
   // Markdown preview reads the file at the PR head, so it's offered only once
   // that commit is a local object (after a Check out PR or a fetch).
@@ -346,13 +358,31 @@ export function PrFilesPane({
     if (filter.rail.settled) onSelectPath(path);
   };
   // Arrow keys walk the file list, mirroring the app's other diff lists.
-  const onFilesKeyDown = listKeyboardNav({
+  const walkFiles = listKeyboardNav({
     items: filter.visible,
     activeIndex: filter.activeIndex,
     onActivate: (file) => pickRow(file.path),
     rowKey: (file) => file.path,
     rowAttr: "data-path",
   });
+  // A bare V on a focused row toggles its viewed mark, so a review pass never
+  // leaves the list for the mark button.
+  const onFilesKeyDown: typeof walkFiles = (e) => {
+    if (
+      viewed &&
+      eventToBinding(e) === "v" &&
+      e.target instanceof HTMLElement
+    ) {
+      const path =
+        e.target.closest<HTMLElement>("button[data-path]")?.dataset.path;
+      if (path !== undefined && viewed.canMark(path)) {
+        e.preventDefault();
+        viewed.onToggle(path, !viewed.isViewed(path));
+        return;
+      }
+    }
+    walkFiles(e);
+  };
 
   // The file's diff swaps through the pane's two-slot hold, within this pull
   // request; another one re-targets the shown slot in place.
@@ -364,31 +394,59 @@ export function PrFilesPane({
   const diffSlots = useFileSlots(diffTarget);
   const failedShown = failed && onRetry !== undefined;
 
-  const fileRows = filter.visible.map((file) => (
-    <button
-      type="button"
-      key={file.path}
-      data-path={file.path}
-      aria-current={openPath === file.path || undefined}
-      className={cn(
-        "flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs",
-        openPath === file.path
-          ? "bg-accent text-accent-foreground"
-          : "hover:bg-muted/60",
-      )}
-      onClick={() => pickRow(file.path)}
-    >
-      <PathText path={file.path} className="flex-1 font-mono" />
-      {/* Plain DiffStat, not DiffStatSlot: the binary flag arrives after the diff
-          loads, but the forge counts ship with the row, so the cell never starts
-          empty — and the sibling detail rails all render the plain form. */}
-      <DiffStat
-        added={file.additions}
-        deleted={file.deletions}
-        isBinary={binaryPaths?.has(file.path) ?? false}
-      />
-    </button>
-  ));
+  const fileRows = filter.visible.map((file) => {
+    const open = openPath === file.path;
+    const isViewed = viewed?.isViewed(file.path) ?? false;
+    return (
+      // The mark is the row button's SIBLING: a button can't nest in a button.
+      <div
+        key={file.path}
+        className={cn(
+          "flex items-center",
+          open ? "bg-accent text-accent-foreground" : "hover:bg-muted/60",
+        )}
+      >
+        <button
+          type="button"
+          data-path={file.path}
+          aria-current={open || undefined}
+          className={cn(
+            "flex min-w-0 flex-1 items-center gap-2 px-3 py-1.5 text-left text-xs",
+            isViewed && !open && "text-muted-foreground",
+          )}
+          onClick={() => pickRow(file.path)}
+        >
+          <PathText path={file.path} className="flex-1 font-mono" />
+          {/* Plain DiffStat, not DiffStatSlot: the binary flag arrives after the diff
+              loads, but the forge counts ship with the row, so the cell never starts
+              empty — and the sibling detail rails all render the plain form. */}
+          <DiffStat
+            added={file.additions}
+            deleted={file.deletions}
+            isBinary={binaryPaths?.has(file.path) ?? false}
+          />
+        </button>
+        {viewed && (
+          <button
+            type="button"
+            aria-pressed={isViewed}
+            aria-label={`Viewed: ${file.path}`}
+            title={isViewed ? "Viewed" : "Mark as viewed"}
+            disabled={!viewed.canMark(file.path)}
+            className={cn(
+              "mr-2 flex size-4 shrink-0 items-center justify-center border outline-none focus-visible:ring-1 focus-visible:ring-ring/50 disabled:opacity-40",
+              isViewed
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-input",
+            )}
+            onClick={() => viewed.onToggle(file.path, !isViewed)}
+          >
+            {isViewed && <CheckIcon className="size-3" />}
+          </button>
+        )}
+      </div>
+    );
+  });
 
   return (
     <DetailRailRow>

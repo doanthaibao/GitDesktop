@@ -265,6 +265,7 @@ const NO_FORGE_STATUS: ForgeStatus = {
     listFilterTeam: false,
     listFilterAuthor: false,
     reviewGrouping: false,
+    mrApprovedMarks: false,
   },
   probeError: null,
 };

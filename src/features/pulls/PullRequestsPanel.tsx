@@ -4,6 +4,7 @@ import {
   ClockIcon,
   GitPullRequestIcon,
   ProhibitIcon,
+  SealCheckIcon,
   StackSimpleIcon,
   WarningIcon,
   XCircleIcon,
@@ -158,6 +159,13 @@ const UNGROUPED_NOTE: Record<UngroupedReason, string> = {
   truncated: "Couldn't check every review — the list is ungrouped.",
 };
 
+/** Why a "not approved by me" pick isn't narrowing the rows on screen. */
+const APPROVAL_UNFILTERED_NOTE = {
+  closed: "Not approved by me applies to open merge requests only.",
+  error: "Couldn't load your approvals — showing every merge request.",
+  truncated: "Couldn't check every approval — showing every merge request.",
+} as const;
+
 const PR_STATE_TABS: readonly PrStateFilter[] = ["open", "merged", "unmerged"];
 
 /** Total over PrStateFilter so a new wire value must be labelled; "unmerged"
@@ -257,6 +265,7 @@ export function PullRequestsPanel({
   // there is nothing for the forge to filter by — the pick runs client-side there.
   const canFilterLabel = forgeFeatureReady(gh.data, "mrLabels");
   const canGroupByReview = forgeFeatureReady(gh.data, "reviewGrouping");
+  const canMarkApproved = forgeFeatureReady(gh.data, "mrApprovedMarks");
   const probe = forgeProbeState(gh);
   const scopeProbeReason = useScopeProbeReason(repoPath);
   // One of PR_STATE_TABS: the Closed tab sends "unmerged" (closed without
@@ -278,6 +287,7 @@ export function PullRequestsPanel({
     canFilterAuthor,
     canFilterLabel,
     canGroupByReview,
+    canFilterApproved: canMarkApproved,
     tabActive: onPullsTab,
   });
   // Bounded self-heal for a held row the forge's list hasn't caught up to. The
@@ -369,12 +379,13 @@ export function PullRequestsPanel({
   // gate, but the contract names it, so it stays visible at the call site.
   // `repoTab` mirrors the mergeability gate above as a backstop for a multi-page
   // search walk (a hidden <Activity> panel already holds no query observers).
+  // Where the forge marks the viewer's own approvals instead (GitLab), the same
+  // read is the approved set and runs whenever the open list is on screen.
   const reviewState = usePrReviewState(
     repoPath,
     ghReady &&
       repoTab === "pulls" &&
-      listFilter.groupByReview &&
-      canGroupByReview &&
+      ((listFilter.groupByReview && canGroupByReview) || canMarkApproved) &&
       stateFilter === "open" &&
       !prList.isPlaceholderData,
     stateFilter,
@@ -385,6 +396,34 @@ export function PullRequestsPanel({
   // A pending align is one-shot and this is the single door to `stateFilter`, so
   // an explicit tab pick retires it — the user's choice outranks it, and the align
   // itself is already done with the intent when it comes through here.
+  // The merge requests the viewer approved. A number PRESENT is approved even in a
+  // truncated map, so the row marks read this; only "absent means not approved"
+  // needs the whole map, which the not-approved filter checks for itself. Never
+  // a placeholder's or a failed refresh's map, and never off the open tab, where
+  // the read is idle and any retained answer describes other rows.
+  const approvedEntries =
+    canMarkApproved &&
+    stateFilter === "open" &&
+    !reviewState.isPlaceholderData &&
+    !reviewState.isError &&
+    !prList.isPlaceholderData
+      ? reviewState.data?.entries
+      : undefined;
+  const hideApproved =
+    listFilter.approval === "not-approved" &&
+    approvedEntries !== undefined &&
+    reviewState.data?.truncated === false;
+  const approvalNote = (() => {
+    if (listFilter.approval !== "not-approved" || hideApproved)
+      return undefined;
+    if (stateFilter !== "open") return APPROVAL_UNFILTERED_NOTE.closed;
+    if (reviewState.isError) return APPROVAL_UNFILTERED_NOTE.error;
+    if (approvedEntries !== undefined && reviewState.data?.truncated)
+      return APPROVAL_UNFILTERED_NOTE.truncated;
+    // Still loading: the rows are unfiltered for a moment, and silent like the
+    // review grouping's own fetch.
+    return undefined;
+  })();
   const pendingPrAlign = useUiStore((s) => s.pendingPrAlign);
   const clearPendingPrAlign = useUiStore((s) => s.clearPendingPrAlign);
   const noteUserInteraction = useUiStore((s) => s.noteUserInteraction);
@@ -439,6 +478,10 @@ export function PullRequestsPanel({
     optionSourcePrefix: [...repoKeys.prList(repoPath), lens, stateFilter],
     // The ref each row prints below, so typing it finds the row.
     remoteRef: (r) => prRef(shown, r.number),
+    remoteHidden:
+      hideApproved && approvedEntries
+        ? (r) => approvedEntries[r.number] !== undefined
+        : undefined,
   });
 
   // Creating a remote PR/MR follows its per-action write flag — ready GitHub AND
@@ -561,6 +604,23 @@ export function PullRequestsPanel({
     "pr-group-review",
     () => listFilter.setGroupByReview(!listFilter.groupByReview),
     onPullsTab && canGroupByReview && listFilter.prefsReady,
+  );
+  // Each is a toggle, like its popover row: picking the active one clears it.
+  useHotkeyAction(
+    "pr-filter-approved",
+    () =>
+      listFilter.setApproval(
+        listFilter.approval === "approved" ? "any" : "approved",
+      ),
+    onPullsTab && canMarkApproved,
+  );
+  useHotkeyAction(
+    "pr-filter-not-approved",
+    () =>
+      listFilter.setApproval(
+        listFilter.approval === "not-approved" ? "any" : "not-approved",
+      ),
+    onPullsTab && canMarkApproved,
   );
 
   // Palette path for the row context menu's record-management actions: they act
@@ -1030,6 +1090,7 @@ export function PullRequestsPanel({
   const remoteNote =
     [
       listFilter.teamScopeDropped ? TEAM_SCOPE_DROPPED_NOTE : undefined,
+      approvalNote,
       groupingNote,
     ]
       .filter(Boolean)
@@ -1297,6 +1358,14 @@ export function PullRequestsPanel({
       return `${providerName} doesn't report your last review on this list`;
     return `Connect this repository to ${providerName} to group by your review`;
   })();
+  // Shown wherever the provider marks approvals, connected or not, so a GitLab
+  // repo that isn't signed in sees the rows held with the reason.
+  const approvalReason = (() => {
+    if (canMarkApproved) return null;
+    if (probe !== null)
+      return forgeProbeReason(probe, "filter by your approval");
+    return `Connect this repository to ${providerName} to filter by your approval`;
+  })();
   const teamsNote = (() => {
     if (listFilter.teamsError) return "Couldn't load your teams.";
     if (listFilter.missingTeamScope)
@@ -1399,18 +1468,41 @@ export function PullRequestsPanel({
                   : undefined,
               },
             }}
-            review={{
-              label: "My review",
-              disabledReason: reviewReason,
-              rows: [
-                {
-                  key: "group-by-review",
-                  label: "Group by my review",
-                  checked: listFilter.groupByReview,
-                  onToggle: listFilter.setGroupByReview,
-                },
-              ],
-            }}
+            review={
+              implemented?.mrApprovedMarks
+                ? {
+                    label: "My approval",
+                    disabledReason: approvalReason,
+                    rows: [
+                      {
+                        key: "approved-by-me",
+                        label: "Approved by me",
+                        checked: listFilter.approval === "approved",
+                        onToggle: (on) =>
+                          listFilter.setApproval(on ? "approved" : "any"),
+                      },
+                      {
+                        key: "not-approved-by-me",
+                        label: "Not approved by me",
+                        checked: listFilter.approval === "not-approved",
+                        onToggle: (on) =>
+                          listFilter.setApproval(on ? "not-approved" : "any"),
+                      },
+                    ],
+                  }
+                : {
+                    label: "My review",
+                    disabledReason: reviewReason,
+                    rows: [
+                      {
+                        key: "group-by-review",
+                        label: "Group by my review",
+                        checked: listFilter.groupByReview,
+                        onToggle: listFilter.setGroupByReview,
+                      },
+                    ],
+                  }
+            }
           />
         }
         toolbarActions={
@@ -1634,6 +1726,20 @@ export function PullRequestsPanel({
               onMouseEnter={clipTitleFromText}
             >
               {prRef(shown, pr.number)}
+              {approvedEntries?.[pr.number] !== undefined && (
+                <>
+                  {" · "}
+                  <span
+                    role="img"
+                    title={`You approved this ${prNoun}`}
+                    aria-label={`You approved this ${prNoun}`}
+                    className="inline-flex items-center gap-1 align-middle text-success"
+                  >
+                    <SealCheckIcon className="size-3 shrink-0" />
+                    Approved by you
+                  </span>
+                </>
+              )}
               {/* Indicators lead this line: truncation eats the tail first, so
                   the age and author drop before the glyphs. Text carries the
                   meaning; the label is self-contained so the glyph reads alone. */}

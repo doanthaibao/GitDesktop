@@ -36,6 +36,7 @@ import {
 import { prContentRevsOptions } from "@/lib/git/queries";
 import type { ForgeStatus, PrDetails, ReviewThreadOut } from "@/lib/git/types";
 import type { ReviewDraft } from "@/lib/pulls/review-drafts";
+import { diffSignature } from "@/lib/pulls/viewed-files";
 import { loadSettings, saveSettingsMerged } from "@/lib/settings/api";
 import { DEFAULT_SETTINGS } from "@/lib/settings/heal";
 import { useUiStore } from "@/lib/stores/ui";
@@ -48,6 +49,41 @@ vi.mock("@/lib/pulls/review-drafts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/pulls/review-drafts")>()),
   useReviewDrafts: () => ({ data: seeded.drafts }),
 }));
+
+// The viewed marks, held in memory: the real store reads through the wire this
+// file refuses. Unanswered (undefined) unless a test seeds them.
+const viewedMarks = vi.hoisted(() => {
+  let marks: Record<string, string> | undefined;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => marks,
+    set: (next: Record<string, string> | undefined) => {
+      marks = next;
+      for (const notify of listeners) notify();
+    },
+    subscribe: (notify: () => void) => {
+      listeners.add(notify);
+      return () => listeners.delete(notify);
+    },
+  };
+});
+vi.mock("@/lib/pulls/viewed-files", async (importOriginal) => {
+  const { useSyncExternalStore } = await import("react");
+  return {
+    ...(await importOriginal<typeof import("@/lib/pulls/viewed-files")>()),
+    useViewedFiles: () => ({
+      data: useSyncExternalStore(viewedMarks.subscribe, viewedMarks.get),
+    }),
+    useSetViewedFile: () => ({
+      mutateAsync: async (v: { path: string; signature: string | null }) => {
+        const next = { ...(viewedMarks.get() ?? {}) };
+        if (v.signature === null) delete next[v.path];
+        else next[v.path] = v.signature;
+        viewedMarks.set(next);
+      },
+    }),
+  };
+});
 
 // The resolve merge, held here: only its roster hook may name it from the api
 // package (scripts/publish-hold-routes.test.mjs).
@@ -387,6 +423,7 @@ beforeEach(() => {
   views = {};
   binaries = new Set();
   seeded.drafts = undefined;
+  viewedMarks.set(undefined);
   wire.answer = undefined;
   wire.realPane = false;
   useFileFilterStore.setState({ texts: {} });
@@ -1334,4 +1371,70 @@ describe("Pull request Files tab drawn by the real diff", () => {
     expect(nodes.some((n) => n.isConnected)).toBe(false);
     expect(screen.getAllByText(/^Binary file/).length).toBeGreaterThan(0);
   }, 30_000);
+});
+
+describe("Pull request Files tab viewed marks", () => {
+  const mark = (path: string) =>
+    screen.getByRole("button", { name: `Viewed: ${path}` });
+
+  it("holds the marks and shows no count until the stored marks are read", async () => {
+    lists[7] = ["src/a.ts", "src/b.ts"];
+    const user = userEvent.setup();
+    mount();
+    await openFilesTab(user);
+    await expectOpen("src/a.ts");
+    expect(mark("src/a.ts")).toBeDisabled();
+    expect(screen.queryByText(/files viewed/)).toBeNull();
+  }, 10_000);
+
+  it("reads a mark as viewed only while the file's diff is the one it was marked on", async () => {
+    lists[7] = ["src/a.ts", "src/b.ts"];
+    viewedMarks.set({
+      "src/a.ts": diffSignature(patch(["src/a.ts"])),
+      // Marked on an earlier diff of the file: it changed since.
+      "src/b.ts": diffSignature("an older diff"),
+    });
+    const user = userEvent.setup();
+    mount();
+    await openFilesTab(user);
+    await expectOpen("src/a.ts");
+    await waitFor(() =>
+      expect(screen.getByText("1 / 2 files viewed")).toBeInTheDocument(),
+    );
+    expect(mark("src/a.ts")).toHaveAttribute("aria-pressed", "true");
+    expect(mark("src/b.ts")).toHaveAttribute("aria-pressed", "false");
+  }, 10_000);
+
+  it("marks a file viewed from its button and from V on the row, and counts them", async () => {
+    lists[7] = ["src/a.ts", "src/b.ts", "src/c.ts"];
+    viewedMarks.set({});
+    const user = userEvent.setup();
+    mount();
+    await openFilesTab(user);
+    await expectOpen("src/a.ts");
+    await waitFor(() => expect(mark("src/a.ts")).toBeEnabled());
+    expect(screen.getByText("0 / 3 files viewed")).toBeInTheDocument();
+    expect(mark("src/a.ts")).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(mark("src/a.ts"));
+    await waitFor(() =>
+      expect(mark("src/a.ts")).toHaveAttribute("aria-pressed", "true"),
+    );
+    expect(screen.getByText("1 / 3 files viewed")).toBeInTheDocument();
+    // The mark is its own control: the open file did not move.
+    expectShown("src/a.ts");
+
+    const row = rail().querySelector<HTMLElement>('[data-path="src/b.ts"]');
+    row?.focus();
+    await user.keyboard("v");
+    await waitFor(() =>
+      expect(mark("src/b.ts")).toHaveAttribute("aria-pressed", "true"),
+    );
+    expect(screen.getByText("2 / 3 files viewed")).toBeInTheDocument();
+    await user.keyboard("v");
+    await waitFor(() =>
+      expect(mark("src/b.ts")).toHaveAttribute("aria-pressed", "false"),
+    );
+    expect(screen.getByText("1 / 3 files viewed")).toBeInTheDocument();
+  }, 10_000);
 });

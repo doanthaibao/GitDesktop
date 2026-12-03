@@ -923,6 +923,7 @@ const SLOT_HOSTS = [
   "src/features/history/CommitDetailView.tsx",
   "src/features/history/FileHistoryDialog.tsx",
   "src/features/pulls/PrCommitDetail.tsx",
+  "src/features/pulls/PrRangeCompare.tsx",
   "src/features/pulls/RemotePrViewParts.tsx",
   "src/features/repository/StashesDialog.tsx",
   "src/features/sessions/WorktreeChangesView.tsx",

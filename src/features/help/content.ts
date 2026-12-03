@@ -1917,7 +1917,14 @@ my review**, and **Toggle grouping by my review**. It carries the state tabs too
 **Filter pull requests: open**, **Filter pull requests: merged**, and **Filter pull
 requests: closed**. The assignee, reviewer, author, and label axes work on **GitHub**
 and **GitLab**; **My teams** and the review grouping are
-GitHub-only, and on GitLab those two rows say so. On **Bitbucket** the switch doesn't
+GitHub-only, and on GitLab the **My teams** row says so. On **GitLab** the funnel
+carries **My approval** in the grouping's place: every open merge request you approved
+shows an **Approved by you** mark in the list, **Approved by me** narrows the list to
+those across the whole project, and **Not approved by me** hides them from the merge
+requests already loaded (open merge requests only; if your approvals can't be read in
+full, the list says so and stays unfiltered). The two rows exclude each other, last for
+the session, and are in the command palette as **Filter merge requests: approved by
+me** and **Filter merge requests: not approved by me**. On **Bitbucket** the switch doesn't
 appear, the funnel's **Mine** and **Author** rows name what it can't filter by
 (assignees, review requests, and authors), and a label pick narrows the pull requests
 already loaded. A GitHub token without **read:org** can't list your teams, so the
@@ -2341,6 +2348,26 @@ unanchored threads stay in the Conversation tab instead. From either place you c
 delete your own** thread comments, **quote** a
 comment into the main composer, and **copy** the whole thread — path, line range, the
 diff excerpt, and every reply — as Markdown.
+
+## Review in passes: changes since a version, and viewed files
+
+The **Files** tab opens on the whole pull request. Its **Showing** menu narrows the diff
+to what changed after an earlier point of it, which is what a second review pass needs.
+On **GitLab** the points are the merge request's stored **versions**, one per push, so
+a head that was force-pushed away is still there to compare against. On **GitHub** they
+are the pull request's earlier commits, listed as **After** each one. Bitbucket offers
+no earlier points. Pick one and the tab lists only the files that differ between that
+point and the latest head, with arrow keys walking the list. That comparison is
+read-only: review comments anchor to the whole diff, so **Show all changes** (or **All
+changes** in the menu) leads back to where they are.
+
+Each file row on **All changes** ends in a **viewed** mark. Click it, or press
+{{key:v}} with the row focused, and the tab's strip counts your progress (*3 / 12 files
+viewed*). Marks are stored on this machine for each pull request, shared by the
+repository's worktrees, and never sent to the forge, so they work the same on GitHub,
+GitLab and Bitbucket and don't appear on the web. A file whose diff changes after you
+marked it reads as unviewed again, so a new push shows exactly which files need another
+look.
 
 ## Compose your own review
 

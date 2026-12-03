@@ -1188,6 +1188,19 @@ export const ACTIONS = [
     category: "Pull requests",
     defaultBinding: null,
   },
+  // GitLab only: the merge request list's own-approval filter.
+  {
+    id: "pr-filter-approved",
+    label: "Filter merge requests: approved by me",
+    category: "Pull requests",
+    defaultBinding: null,
+  },
+  {
+    id: "pr-filter-not-approved",
+    label: "Filter merge requests: not approved by me",
+    category: "Pull requests",
+    defaultBinding: null,
+  },
   {
     id: "pr-ready-for-review",
     label: "Ready for review",

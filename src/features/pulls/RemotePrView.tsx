@@ -160,6 +160,7 @@ import {
   splitUnifiedDiff,
 } from "@/lib/git/diff-split";
 import { useForgeGhHost } from "@/lib/git/host";
+import { FULL_OID_RE } from "@/lib/git/oid";
 import {
   forgeFeatureReady,
   glMrMergeStateOptions,
@@ -223,6 +224,7 @@ import {
   usePrTasks,
   usePrTimeline,
   usePrUpdateBranch,
+  usePrVersions,
   useReopenPr,
   useRepoStatus,
   useRepoWriteAccess,
@@ -288,6 +290,12 @@ import {
   useClearReviewDrafts,
   useReviewDrafts,
 } from "@/lib/pulls/review-drafts";
+import {
+  diffSignature,
+  isFileViewed,
+  useSetViewedFile,
+  useViewedFiles,
+} from "@/lib/pulls/viewed-files";
 import { remoteStateMatches } from "@/lib/remote-state-filter";
 import { useRepoLens } from "@/lib/repo-lens/queries";
 import { useAiEnabled, useSettings } from "@/lib/settings/queries";
@@ -330,6 +338,7 @@ import { PendingReviewBar } from "./PendingReviewBar";
 import { PendingReviewStrip } from "./PendingReviewStrip";
 import { PrActivityFeed, usePrThreadClaims } from "./PrActivityFeed";
 import { PrCommitDetail } from "./PrCommitDetail";
+import { type PrComparePoint, PrFilesToolbar } from "./PrFilesToolbar";
 import {
   blockedMergeLine,
   gitlabBlockedLine,
@@ -337,6 +346,7 @@ import {
   PrMergeabilityBanner,
   type PromotionKind,
 } from "./PrMergeabilityBanner";
+import { PrRangeCompare } from "./PrRangeCompare";
 import { PrReviewPanel } from "./PrReviewPanel";
 import { PrTasksChip, PrTasksSection } from "./PrTasksSection";
 import {
@@ -352,6 +362,7 @@ import {
   MrTimeTracking,
   PrDiffFailedNotice,
   PrFilesPane,
+  type PrFilesViewed,
 } from "./RemotePrViewParts";
 import {
   DISCARD_RESOLVE_CONFIRM,
@@ -1473,6 +1484,8 @@ export function RemotePrView({
   const rulesSettling = useEffectiveBranchRulesSettling(repoPath);
   const defaultBranch = useDefaultBranch(repoPath);
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
+  // The earlier point the Files tab compares the head against; null = all changes.
+  const [compareFrom, setCompareFrom] = useState<string | null>(null);
   // A user file pick, noted first so a pending continuation (a markdown
   // `#N` lookup) strands; the automatic selections stay silent.
   const pickPath = (path: string) => {
@@ -3250,6 +3263,80 @@ export function RemotePrView({
     detailsPlaceholder || prDiff.placeholderOf === "otherRecord";
   // This pull request's diff, read at a head the details no longer name.
   const diffHeadPending = !diffStale && prDiff.placeholderOf === "olderHead";
+
+  // The earlier points of this pull request the Files tab can compare its head
+  // against, newest first: GitLab's stored versions (one per push, so a
+  // force-pushed head stays reachable), else the request's own earlier commits.
+  // Bitbucket has no range read, so it offers none.
+  const compareHead = pr && !detailsPlaceholder ? prHeadSha(pr) : undefined;
+  const compareHeadSha =
+    compareHead !== undefined && FULL_OID_RE.test(compareHead)
+      ? compareHead.toLowerCase()
+      : null;
+  const versions = usePrVersions(
+    repoPath,
+    shownNumber,
+    lens,
+    section === "files" && providerKey === "gitlab" && !detailsPlaceholder,
+  );
+  const comparePoints: PrComparePoint[] = (() => {
+    if (compareHeadSha === null || pr === undefined) return [];
+    if (providerKey === "gitlab")
+      return (versions.data ?? [])
+        .filter((v) => v.headSha.toLowerCase() !== compareHeadSha)
+        .map((v) => ({
+          sha: v.headSha,
+          label: `Version ${v.index} (${v.headSha.slice(0, 7)})`,
+        }));
+    if (providerKey !== "github") return [];
+    return pr.commits
+      .filter(
+        (c) =>
+          FULL_OID_RE.test(c.oid) && c.oid.toLowerCase() !== compareHeadSha,
+      )
+      .map((c) => ({
+        sha: c.oid,
+        label: `After ${c.oid.slice(0, 7)} ${c.headline}`,
+      }))
+      .reverse();
+  })();
+  // A point this head no longer offers (a new push, a held PR) compares nothing.
+  const comparePoint =
+    compareFrom === null
+      ? undefined
+      : comparePoints.find((p) => p.sha === compareFrom);
+
+  // Viewed marks record the diff a file had when it was marked, so they are read
+  // only against this pull request's own diff at its current head.
+  const viewedFiles = useViewedFiles(repoPath, lens, shownNumber);
+  const setViewedFile = useSetViewedFile(repoPath, lens, shownNumber);
+  const ownDiffLoaded =
+    prDiff.data !== undefined && !diffStale && !diffHeadPending;
+  const viewedSignature = (path: string): string | undefined => {
+    const fileSection = ownDiffLoaded ? fileSections.get(path) : undefined;
+    return fileSection === undefined ? undefined : diffSignature(fileSection);
+  };
+  const filesViewed: PrFilesViewed = {
+    isViewed: (path) =>
+      isFileViewed(viewedFiles.data, path, viewedSignature(path)),
+    canMark: (path) =>
+      !detailsPlaceholder &&
+      !hold.holding &&
+      viewedFiles.data !== undefined &&
+      viewedSignature(path) !== undefined,
+    onToggle: (path, on) => {
+      const signature = viewedSignature(path);
+      if (signature === undefined) return;
+      // The hook rolls the mark back and reports a failed write.
+      void setViewedFile
+        .mutateAsync({ path, signature: on ? signature : null })
+        .catch(() => undefined);
+    },
+  };
+  const viewedCount =
+    pr && !detailsPlaceholder && viewedFiles.data !== undefined
+      ? pr.files.filter((f) => filesViewed.isViewed(f.path)).length
+      : undefined;
   // Either: the revs the details name are not the painted text's.
   const diffNotOwn = diffStale || diffHeadPending;
   // An older head outranks a moved answer under check, which holds on the
@@ -3342,6 +3429,7 @@ export function RemotePrView({
     setLastShown(hold.shownKey);
     setSelectedPath(null);
     setSelectedCommitOid(null);
+    setCompareFrom(null);
     closePerPrDialogs();
   }
   // The open file feeds the diff and the composer as well as the rail. `settled`
@@ -3792,7 +3880,7 @@ export function RemotePrView({
           a refresh of the held PR can still change the count. */}
       <DetailRailFilterStatus
         filter={fileFilter.rail}
-        blank={!filesRailShown}
+        blank={!filesRailShown || comparePoint !== undefined}
       />
       <HeldFrame
         holding={hold.holding}
@@ -5757,13 +5845,30 @@ export function RemotePrView({
             number={shownNumber}
             onSubmit={() => setSubmitOpen(true)}
           />
+          <PrFilesToolbar
+            points={comparePoints}
+            from={comparePoint?.sha ?? null}
+            onFrom={setCompareFrom}
+            viewedCount={viewedCount}
+            fileCount={pr.files.length}
+          />
+          {comparePoint !== undefined && compareHeadSha !== null && (
+            <PrRangeCompare
+              repoPath={repoPath}
+              lens={lens}
+              fromSha={comparePoint.sha}
+              toSha={compareHeadSha}
+              fromLabel={comparePoint.label}
+              onShowAll={() => setCompareFrom(null)}
+            />
+          )}
           {/* The files ride a sub-fetch of the details read that can fail or come
               back capped. With none loaded the notice takes the pane's place, so
               an empty rail never reads as a PR without changes; it stays mounted
               across both arms, so a Retry that lands hands focus to its wrapper. */}
           <DegradedListNotice
             noun="files"
-            degraded={pr.filesUnknown}
+            degraded={pr.filesUnknown && comparePoint === undefined}
             {...unknownListNotice({
               prNoun,
               list: "files",
@@ -5777,7 +5882,7 @@ export function RemotePrView({
                 : "shrink-0 border-b px-4 py-1.5"
             }
           />
-          {diffFailedUnshown && (
+          {diffFailedUnshown && comparePoint === undefined && (
             <div className="shrink-0 pb-6">
               <PrDiffFailedNotice
                 onRetry={() => void prDiff.refetch()}
@@ -5785,9 +5890,10 @@ export function RemotePrView({
               />
             </div>
           )}
-          {!filesMissing && (
+          {!filesMissing && comparePoint === undefined && (
             <ThreadReplyHoldContext value={conversationHold.composer}>
               <PrFilesPane
+                viewed={filesViewed}
                 filter={fileFilter}
                 binaryPaths={binaryPaths}
                 onSelectPath={pickPath}

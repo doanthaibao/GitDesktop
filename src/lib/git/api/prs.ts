@@ -13,6 +13,7 @@ import type {
   PrMergeability,
   PrMergeabilityState,
   PrPollInfo,
+  PrVersion,
   RemoteLens,
   RemoteListFilter,
   ReviewStatePage,
@@ -192,6 +193,22 @@ export const forgePrCommitDiff = (
   number: number,
   oid: string,
 ) => invoke<string>("forge_pr_commit_diff", { repoPath, number, oid });
+
+/** A merge request's stored versions, newest first. GitLab only: every other
+ *  provider answers an empty list. */
+export const forgePrVersions = (
+  repoPath: string,
+  number: number,
+  lens: RemoteLens,
+) => invoke<PrVersion[]>("forge_pr_versions", { repoPath, number, lens });
+
+/** The unified diff from one full commit sha of a pull request to another. */
+export const forgePrRangeDiff = (
+  repoPath: string,
+  lens: RemoteLens,
+  fromSha: string,
+  toSha: string,
+) => invoke<string>("forge_pr_range_diff", { repoPath, lens, fromSha, toSha });
 
 /** The forge's own unified diff for a single commit, independent of any PR/MR.
  *  Reuses `forge_pr_commit_diff` with `number: 0` — `number` is part of the neutral

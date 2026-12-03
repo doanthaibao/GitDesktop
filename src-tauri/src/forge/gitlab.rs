@@ -29,6 +29,7 @@ use crate::forge::my_work::{
     merge_legs, normalize_updated_at, MyWorkItem, MyWorkLeg, MyWorkPage, MY_WORK_LIMIT,
 };
 use crate::forge::pr_content::{head_proof_verdict, HeadProof};
+use crate::forge::pr_range::PrVersion;
 use crate::forge::session::{classify_glab_failure_for_host, mask_host_tokens, GlabFailure};
 use crate::forge::Forge;
 use crate::forge::{
@@ -45,6 +46,7 @@ use crate::github::pr::{
     PrStackInfo, PrStackMember, PrThreadOut, RepoLabel, ReviewSubmitOut, ReviewThreadOut,
     ReviewThreadsOut, STACKS_TIMEOUT,
 };
+use crate::github::pr_search::{ReviewStateEntry, ReviewStatePage};
 use crate::github::release::{ReleaseAsset, ReleaseDetails, ReleaseInfo};
 use crate::state::AppState;
 
@@ -1143,13 +1145,19 @@ fn plan_filtered_list(
     // than erroring (measured: the param returns the whole list), so that leg would
     // read as no filter at all.
     let wants_mine = filter.assigned_to_me || (is_pr && filter.review_requested_me);
-    if wants_mine {
+    // Issues have no approvals, so the axis contributes nothing there.
+    let wants_approved = is_pr && filter.approved_by_me;
+    let mut approved: Option<String> = None;
+    if wants_mine || wants_approved {
         let Some(viewer) = viewer.filter(|v| !v.is_empty()) else {
             return Err(AppError::Glab(
                 "could not determine the signed-in GitLab user".into(),
             ));
         };
         let user = encode_query_value(viewer);
+        if wants_approved {
+            approved = Some(format!("approved_by_usernames[]={user}"));
+        }
         if filter.assigned_to_me {
             // The documented ARRAY spelling. Measured equivalent to the scalar
             // `assignee_username=` on both endpoints against `gitdesktop-gitlab-demo`:
@@ -1180,9 +1188,14 @@ fn plan_filtered_list(
         (authors, Vec::new(), filter.labels.clone())
     } else if !labels.is_empty() {
         (labels, Vec::new(), Vec::new())
+    } else if let Some(only) = approved.take() {
+        (vec![only], Vec::new(), Vec::new())
     } else {
         return Ok(None);
     };
+    // The approval axis narrows EVERY leg (an AND), unlike the "mine" members, which
+    // union; alone, it was taken above as the single leg.
+    let and_approved = approved.map(|a| format!("&{a}")).unwrap_or_default();
 
     // Counted per STATE, so the Open tab and the Closed tab accept exactly the same
     // filters — a legs×states cap would pass a 7-author filter on Open and reject it
@@ -1204,10 +1217,11 @@ fn plan_filtered_list(
     let endpoints = states
         .iter()
         .flat_map(|state| {
+            let and_approved = &and_approved;
             legs.iter().map(move |leg| {
                 format!(
                     "projects/{enc}/{resource}?state={state}&per_page={FILTER_PAGE_SIZE}\
-                     &order_by=created_at&sort=desc&{leg}"
+                     &order_by=created_at&sort=desc&{leg}{and_approved}"
                 )
             })
         })
@@ -1344,7 +1358,8 @@ async fn filter_viewer(
     filter: &RemoteListFilter,
     is_pr: bool,
 ) -> AppResult<Option<String>> {
-    if !(filter.assigned_to_me || (is_pr && filter.review_requested_me)) {
+    if !(filter.assigned_to_me || (is_pr && (filter.review_requested_me || filter.approved_by_me)))
+    {
         return Ok(None);
     }
     let username = current_user(repo_path).await?.username;
@@ -1790,6 +1805,76 @@ pub async fn list_prs_page(
             .map(|out| out.stdout_lossy())
     })
     .await
+}
+
+/// The slice of a listed merge request the approval map reads.
+#[derive(Deserialize)]
+struct GlabApprovedMr {
+    iid: u64,
+    #[serde(default, deserialize_with = "null_to_default")]
+    updated_at: String,
+}
+
+/// The open merge requests the viewer has approved, keyed by iid, in the shape the
+/// GitHub review-state map uses so the list reads one answer for both.
+///
+/// GitLab's list reports no approval time, so each entry carries the merge request's
+/// `updated_at` on BOTH sides: it can say "approved", never "updated since", which is
+/// why `review_grouping` stays off for GitLab. Unscoped by the list's filter on
+/// purpose: the approved set of the whole project is a superset of any filtered
+/// page's, and a number absent from it is not approved.
+pub async fn approved_by_me_state(repo_path: &str) -> AppResult<ReviewStatePage> {
+    let enc = encode_project(&project_path(repo_path).await?);
+    let viewer = current_user(repo_path).await?.username;
+    approved_by_me_state_with(&enc, &viewer, |url: String| async move {
+        run_glab(Some(repo_path), &["api", &url], GLAB_NETWORK_TIMEOUT)
+            .await
+            .map(|out| out.stdout_lossy())
+    })
+    .await
+}
+
+/// [`approved_by_me_state`] over an injected fetch. A blank username is refused
+/// before any request: GitLab drops an empty filter value and would answer with
+/// every open merge request, marking them all approved.
+async fn approved_by_me_state_with<F, Fut>(
+    enc: &str,
+    viewer: &str,
+    fetch: F,
+) -> AppResult<ReviewStatePage>
+where
+    F: Fn(String) -> Fut,
+    Fut: std::future::Future<Output = AppResult<String>>,
+{
+    let user = reviewer_filter(viewer)?;
+    let endpoint = format!(
+        "projects/{enc}/merge_requests?state=opened&per_page={FILTER_PAGE_SIZE}\
+         &order_by=created_at&sort=desc&approved_by_usernames[]={user}"
+    );
+    // No row target: the walk ends at a short page, and only a full horizon of
+    // approved rows leaves the map unable to vouch for an absent number.
+    let (rows, truncated) = unfiltered_pages_with(
+        &endpoint,
+        u32::MAX,
+        "merge requests",
+        "could not parse GitLab merge requests",
+        |m: &GlabApprovedMr| m.iid,
+        fetch,
+    )
+    .await?;
+    let entries = rows
+        .into_iter()
+        .map(|m| {
+            (
+                m.iid,
+                ReviewStateEntry {
+                    last_reviewed_at: m.updated_at.clone(),
+                    updated_at: m.updated_at,
+                },
+            )
+        })
+        .collect();
+    Ok(ReviewStatePage { entries, truncated })
 }
 
 /// The PR-list state's GitLab server states. `locked` is never requested: GitLab's
@@ -3897,6 +3982,111 @@ async fn mr_changes_stdout(repo_path: &str, number: u64) -> AppResult<String> {
     )
     .await?;
     Ok(out.stdout_lossy())
+}
+
+/// One stored version of a merge request (`…/merge_requests/<n>/versions`): GitLab
+/// keeps one per push, so a force-pushed head stays comparable after its commits
+/// have left the commits list.
+#[derive(Deserialize)]
+struct GlabMrVersion {
+    #[serde(default, deserialize_with = "null_to_default")]
+    head_commit_sha: String,
+    #[serde(default, deserialize_with = "null_to_default")]
+    base_commit_sha: String,
+    #[serde(default, deserialize_with = "null_to_default")]
+    created_at: String,
+}
+
+/// A merge request's versions, newest first as GitLab lists them, numbered from 1 at
+/// the oldest like GitLab's own "version N". A version naming no full head sha is
+/// skipped before numbering: nothing can be compared against it.
+fn mr_versions_from(body: &str) -> AppResult<Vec<PrVersion>> {
+    let raw: Vec<GlabMrVersion> = serde_json::from_str(body).map_err(|e| {
+        gl_unreadable(
+            "merge request versions",
+            format!("could not parse GitLab merge request versions: {e}"),
+        )
+    })?;
+    let usable: Vec<GlabMrVersion> = raw
+        .into_iter()
+        .filter(|v| crate::forge::pr_content::is_full_sha(&v.head_commit_sha))
+        .collect();
+    let count = usable.len() as u32;
+    Ok(usable
+        .into_iter()
+        .zip((1..=count).rev())
+        .map(|(v, index)| PrVersion {
+            index,
+            head_sha: v.head_commit_sha,
+            base_sha: Some(v.base_commit_sha).filter(|s| !s.is_empty()),
+            created_at: v.created_at,
+        })
+        .collect())
+}
+
+/// The stored versions of one merge request, newest first.
+pub async fn mr_versions(repo_path: &str, number: u64) -> AppResult<Vec<PrVersion>> {
+    let enc = encode_project(&project_path(repo_path).await?);
+    let out = run_glab(
+        Some(repo_path),
+        &[
+            "api",
+            &format!("projects/{enc}/merge_requests/{number}/versions?per_page=100"),
+        ],
+        GLAB_NETWORK_TIMEOUT,
+    )
+    .await?;
+    mr_versions_from(&out.stdout_lossy())
+}
+
+/// The `repository/compare` response: the changed files, plus GitLab's own word
+/// that it gave up before finishing. `diffs` is required: an error object carries
+/// none, and defaulting it would read as two identical commits.
+#[derive(Deserialize)]
+struct GlabCompare {
+    diffs: Vec<GlabChange>,
+    #[serde(default, deserialize_with = "null_to_default")]
+    compare_timeout: bool,
+}
+
+/// A compare payload as the unified diff the viewer parses. A timed-out compare is
+/// an error, never a short diff posing as the whole range.
+fn compare_diff_from(body: &str) -> AppResult<String> {
+    let compare: GlabCompare = serde_json::from_str(body).map_err(|e| {
+        gl_unreadable(
+            "the comparison",
+            format!("could not parse the GitLab comparison: {e}"),
+        )
+    })?;
+    if compare.compare_timeout {
+        return Err(AppError::Glab(
+            "GitLab timed out comparing these two versions.".into(),
+        ));
+    }
+    let mut diff = String::new();
+    for c in &compare.diffs {
+        diff.push_str(&reconstruct_file_diff(c));
+    }
+    let (text, _) = crate::git::diff::truncate_at_char_boundary(diff, 2_000_000);
+    Ok(text)
+}
+
+/// The diff from one commit straight to another in this project. `straight=true` is
+/// the two-dot form GitLab's own version compare uses: a merge-base diff would fold
+/// in everything the target branch gained between two rebased versions. Both shas
+/// are validated by the caller.
+pub async fn range_diff(repo_path: &str, from_sha: &str, to_sha: &str) -> AppResult<String> {
+    let enc = encode_project(&project_path(repo_path).await?);
+    let out = run_glab(
+        Some(repo_path),
+        &[
+            "api",
+            &format!("projects/{enc}/repository/compare?from={from_sha}&to={to_sha}&straight=true"),
+        ],
+        GLAB_NETWORK_TIMEOUT,
+    )
+    .await?;
+    compare_diff_from(&out.stdout_lossy())
 }
 
 fn changes_diff(mr: &GlabMrChanges) -> String {
@@ -16851,10 +17041,175 @@ mod tests {
         RemoteListFilter {
             assigned_to_me,
             review_requested_me,
+            approved_by_me: false,
             teams: Vec::new(),
             authors: own(authors),
             labels: own(labels),
         }
+    }
+
+    #[test]
+    fn versions_number_from_the_oldest_and_skip_one_without_a_head() {
+        let a = "a".repeat(40);
+        let b = "b".repeat(40);
+        let base = "c".repeat(40);
+        let body = format!(
+            r#"[
+              {{"id":3,"head_commit_sha":"{b}","base_commit_sha":"{base}","created_at":"2026-02-02T00:00:00Z"}},
+              {{"id":2,"head_commit_sha":null,"base_commit_sha":null,"created_at":"2026-02-01T12:00:00Z"}},
+              {{"id":1,"head_commit_sha":"{a}","base_commit_sha":null,"created_at":"2026-02-01T00:00:00Z"}}
+            ]"#
+        );
+        let versions = mr_versions_from(&body).expect("readable versions");
+        assert_eq!(versions.len(), 2);
+        assert_eq!(
+            (versions[0].index, versions[0].head_sha.as_str()),
+            (2, b.as_str())
+        );
+        assert_eq!(versions[0].base_sha.as_deref(), Some(base.as_str()));
+        assert_eq!(
+            (versions[1].index, versions[1].head_sha.as_str()),
+            (1, a.as_str())
+        );
+        assert_eq!(versions[1].base_sha, None);
+        assert!(mr_versions_from(r#"{"message":"404 Not found"}"#).is_err());
+        assert!(mr_versions_from("[]")
+            .expect("an empty list reads")
+            .is_empty());
+    }
+
+    #[test]
+    fn a_compare_payload_becomes_a_git_style_diff_and_a_timeout_is_refused() {
+        let body = r#"{"commits":[],"diffs":[{"old_path":"a.txt","new_path":"a.txt","a_mode":"100644","b_mode":"100644","new_file":false,"renamed_file":false,"deleted_file":false,"diff":"@@ -1 +1 @@\n-old\n+new\n"}],"compare_timeout":false,"compare_same_ref":false}"#;
+        let diff = compare_diff_from(body).expect("a readable compare");
+        assert!(diff.starts_with("diff --git a/a.txt b/a.txt\n"), "{diff}");
+        assert!(diff.contains("\n-old\n+new\n"), "{diff}");
+        // Identical commits: no files, an empty diff, not an error.
+        assert_eq!(
+            compare_diff_from(r#"{"diffs":[],"compare_timeout":false}"#).unwrap(),
+            ""
+        );
+        assert!(compare_diff_from(r#"{"diffs":[],"compare_timeout":true}"#).is_err());
+        assert!(compare_diff_from(r#"{"message":"404 Ref Not Found"}"#).is_err());
+    }
+
+    fn approved(mut filter: RemoteListFilter) -> RemoteListFilter {
+        filter.approved_by_me = true;
+        filter
+    }
+
+    #[test]
+    fn the_approval_axis_alone_is_one_leg() {
+        let f = approved(filter_of(false, false, &[], &[]));
+        assert_eq!(
+            plan("merge_requests", &["opened"], true, &f).endpoints,
+            ["projects/grp%2Fproj/merge_requests?state=opened&per_page=100&order_by=created_at&sort=desc&approved_by_usernames[]=me"]
+        );
+    }
+
+    #[test]
+    fn the_approval_axis_narrows_every_leg_of_another_group() {
+        // Mine unions its two members; the approval ANDs onto both.
+        let f = approved(filter_of(true, true, &[], &["bug"]));
+        let p = plan("merge_requests", &["opened"], true, &f);
+        assert_eq!(
+            p.endpoints,
+            [
+                "projects/grp%2Fproj/merge_requests?state=opened&per_page=100&order_by=created_at&sort=desc&assignee_username[]=me&approved_by_usernames[]=me",
+                "projects/grp%2Fproj/merge_requests?state=opened&per_page=100&order_by=created_at&sort=desc&reviewer_username=me&approved_by_usernames[]=me",
+            ]
+        );
+        assert_eq!(p.labels, ["bug"]);
+        // With no mine axis, the author legs carry it instead.
+        let by_author = approved(filter_of(false, false, &["octocat"], &[]));
+        assert_eq!(
+            plan("merge_requests", &["opened"], true, &by_author).endpoints,
+            ["projects/grp%2Fproj/merge_requests?state=opened&per_page=100&order_by=created_at&sort=desc&author_username=octocat&approved_by_usernames[]=me"]
+        );
+    }
+
+    #[test]
+    fn the_approval_axis_needs_a_viewer_and_means_nothing_on_issues() {
+        let f = approved(filter_of(false, false, &[], &[]));
+        assert!(
+            plan_filtered_list("grp%2Fproj", "merge_requests", &["opened"], true, None, &f)
+                .is_err()
+        );
+        // Issues have no approvals: the axis narrows nothing, with or without a viewer.
+        assert!(
+            plan_filtered_list("grp%2Fproj", "issues", &["opened"], false, None, &f)
+                .unwrap()
+                .is_none()
+        );
+        let with_label = approved(filter_of(false, false, &[], &["bug"]));
+        assert_eq!(
+            plan("issues", &["opened"], false, &with_label).endpoints,
+            ["projects/grp%2Fproj/issues?state=opened&per_page=100&order_by=created_at&sort=desc&labels=bug"]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_approval_map_keys_approved_merge_requests_by_iid() {
+        let asked = std::sync::Mutex::new(Vec::new());
+        let page = approved_by_me_state_with("grp%2Fproj", "me", |url: String| {
+            asked.lock().unwrap().push(url);
+            async {
+                Ok(r#"[{"iid":7,"updated_at":"2026-01-02T03:04:05Z"},{"iid":3,"updated_at":null}]"#
+                    .to_string())
+            }
+        })
+        .await
+        .expect("a readable page");
+        assert_eq!(
+            *asked.lock().unwrap(),
+            ["projects/grp%2Fproj/merge_requests?state=opened&per_page=100&order_by=created_at&sort=desc&approved_by_usernames[]=me&page=1"]
+        );
+        assert!(!page.truncated);
+        assert_eq!(page.entries.len(), 2);
+        let seven = &page.entries[&7];
+        // No approval time on the wire: both sides carry the MR's own update time.
+        assert_eq!(seven.last_reviewed_at, "2026-01-02T03:04:05Z");
+        assert_eq!(seven.updated_at, seven.last_reviewed_at);
+        assert_eq!(page.entries[&3].updated_at, "");
+    }
+
+    #[tokio::test]
+    async fn the_approval_map_refuses_a_blank_viewer_and_an_unreadable_page() {
+        // A blank username would be dropped by GitLab and answer every open MR.
+        let blank = approved_by_me_state_with("grp%2Fproj", " ", |_url: String| async {
+            panic!("no request may be made without a username")
+        })
+        .await;
+        assert!(blank.is_err());
+        let unreadable = approved_by_me_state_with("grp%2Fproj", "me", |_url: String| async {
+            Ok("{\"message\":\"403 Forbidden\"}".to_string())
+        })
+        .await;
+        assert!(unreadable.is_err());
+    }
+
+    #[tokio::test]
+    async fn the_approval_map_reports_a_full_horizon_as_truncated() {
+        let full_page = format!(
+            "[{}]",
+            (0..FILTER_PAGE_SIZE)
+                .map(|_| r#"{"iid":1,"updated_at":"x"}"#)
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+        let calls = std::sync::atomic::AtomicU32::new(0);
+        let page = approved_by_me_state_with("grp%2Fproj", "me", |_url: String| {
+            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let body = full_page.clone();
+            async move { Ok(body) }
+        })
+        .await
+        .expect("a readable walk");
+        assert_eq!(
+            calls.load(std::sync::atomic::Ordering::SeqCst),
+            MAX_LEG_PAGES
+        );
+        assert!(page.truncated);
     }
 
     fn plan(

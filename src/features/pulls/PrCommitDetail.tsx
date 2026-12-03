@@ -117,7 +117,10 @@ interface PrCommitDetailProps {
 
 /** Adds/deletions in one file's unified-diff section (its `+`/`-` body lines,
  *  excluding the `+++`/`---` file headers). */
-function countChanges(section: string): { added: number; deleted: number } {
+export function countChanges(section: string): {
+  added: number;
+  deleted: number;
+} {
   let added = 0;
   let deleted = 0;
   for (const line of section.split("\n")) {

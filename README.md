@@ -600,6 +600,17 @@ in one click.
   of your own. A reviewer's **suggested change** can be applied straight to
   your working tree (verified against the file, staged when safe), on
   **GitLab and Bitbucket** too — something even GitHub's API can't do.
+- **See only what changed since an earlier point**: the Files tab's
+  **Showing** menu narrows the diff to the changes made after an earlier
+  point of the pull request. On **GitLab** those points are the merge
+  request's stored **versions** (one per push, so a force-pushed head stays
+  comparable); on **GitHub** they are the pull request's earlier commits.
+  The comparison is read-only, with **Show all changes** leading back to the
+  full diff, where the comments are.
+- **Mark files as viewed**: tick a file in the Files tab (or press **V** on
+  its row) and the tab counts your progress, *3 / 12 files viewed*. Marks are
+  kept on your machine per pull request, on GitHub, GitLab and Bitbucket,
+  and a file whose diff changes after you marked it goes back to unviewed.
 - **Compose your own review** from the diff: click a line number, or drag a
   range (a real multi-line anchor on GitHub & GitLab; Bitbucket anchors at
   the last line; the "+" on any line of a drag opens the range composer).
@@ -650,7 +661,11 @@ in one click.
   splits the open list into collapsible **Not reviewed yet**, **Updated since
   my review**, and **Reviewed** groups, so a triage pass knows where to
   start. The grouping is GitHub-only, and GitHub is also where your
-  **teams**' review requests can join the filter. Your scope choice is
+  **teams**' review requests can join the filter. On **GitLab**, every open
+  merge request you approved carries an **Approved by you** mark in the list,
+  and the funnel adds **Approved by me** (filtered across the whole project)
+  and **Not approved by me** (which hides your approvals from the merge
+  requests already loaded). Your scope choice is
   remembered per repository, and a provider that can't express an axis says
   so in the funnel rather than offering a dead control. **Open**, **Merged**,
   and **Closed** tabs keep merged work apart from pull requests closed

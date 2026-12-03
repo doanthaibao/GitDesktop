@@ -554,7 +554,7 @@ pub(crate) fn is_full_sha(sha: &str) -> bool {
     matches!(sha.len(), 40 | 64) && sha.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn full_sha(sha: &str) -> AppResult<()> {
+pub(super) fn full_sha(sha: &str) -> AppResult<()> {
     if is_full_sha(sha) {
         Ok(())
     } else {
@@ -763,7 +763,7 @@ async fn github_pr(repo: &str, slug: &str, number: u64) -> AppResult<Value> {
 /// The base repo's three-dot comparison of two commits, the one builder of that path.
 /// With the caller's base sha the diff text and the content revs compare the same pair;
 /// without it, each reads the PR's base sha while its base branch is the caller's.
-fn github_compare_path(slug: &str, base: &str, head: &str) -> AppResult<String> {
+pub(super) fn github_compare_path(slug: &str, base: &str, head: &str) -> AppResult<String> {
     full_sha(base)?;
     full_sha(head)?;
     Ok(format!("repos/{slug}/compare/{base}...{head}"))
@@ -773,7 +773,7 @@ fn github_compare_path(slug: &str, base: &str, head: &str) -> AppResult<String> 
 /// compare text past it is not served; the by-number read answers, cut at the same cap.
 const PR_DIFF_CAP: usize = 2_000_000;
 
-const GH_DIFF_ACCEPT: &str = "Accept: application/vnd.github.diff";
+pub(super) const GH_DIFF_ACCEPT: &str = "Accept: application/vnd.github.diff";
 
 /// Distinct over-cap comparisons remembered before the memo starts over.
 const OVER_CAP_MEMO_MAX: usize = 256;

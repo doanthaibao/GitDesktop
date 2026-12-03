@@ -66,6 +66,9 @@ export function useLocalRemoteFilter<
   optionSourcePrefix?: readonly unknown[];
   /** The ref each remote row prints (GitLab's `!12`), matched beside `#N`. */
   remoteRef?: (r: R) => string;
+  /** A caller-owned predicate that drops remote rows from the visible list (an
+   *  axis the forge can't filter on); the option lists and counts ignore it. */
+  remoteHidden?: (r: R) => boolean;
 }) {
   const {
     locals,
@@ -78,6 +81,7 @@ export function useLocalRemoteFilter<
     labelsServerSide,
     optionSourcePrefix,
     remoteRef,
+    remoteHidden,
   } = opts;
   const [filterText, setFilterText] = useState("");
   const [showArchived, setShowArchived] = useState(false);
@@ -173,6 +177,7 @@ export function useLocalRemoteFilter<
     ) {
       return false;
     }
+    if (remoteHidden?.(r)) return false;
     return remoteMatchesQuery(r, query, remoteRef);
   });
 

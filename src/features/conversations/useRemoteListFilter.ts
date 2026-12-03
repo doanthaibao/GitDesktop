@@ -15,6 +15,11 @@ import type { ConversationFeature } from "./useCollapsedSections";
  *  the review-state grouping on top of "mine". */
 export type ConversationPreset = "all" | "mine" | "needs-review";
 
+/** The merge request list's own-approval axis. "approved" narrows on the forge;
+ *  "not-approved" has no server spelling, so the panel subtracts the approved
+ *  set from the rows it loaded. */
+export type ApprovalFilter = "any" | "approved" | "not-approved";
+
 /** Why the filter controls are held before the stored prefs are in hand: every
  *  write composes a whole prefs object from them, so there is nothing to compose
  *  from yet and a click would do nothing. One sentence for all three surfaces —
@@ -80,6 +85,8 @@ export function useRemoteListFilter(opts: {
   canFilterLabel: boolean;
   /** `implemented.reviewGrouping` — the per-PR review timestamps (GitHub only). */
   canGroupByReview: boolean;
+  /** `implemented.mrApprovedMarks` — the viewer's own approvals (GitLab only). */
+  canFilterApproved?: boolean;
   /** This panel's tab is the one on screen. Gates the only NETWORK read this hook
    *  owns; the prefs read stays ungated, being local. */
   tabActive: boolean;
@@ -93,6 +100,7 @@ export function useRemoteListFilter(opts: {
     canFilterAuthor,
     canFilterLabel,
     canGroupByReview,
+    canFilterApproved = false,
     tabActive,
   } = opts;
   const isPulls = feature === "pulls";
@@ -109,6 +117,8 @@ export function useRemoteListFilter(opts: {
   // they're server constraints now, and one repo's logins mean nothing in the next.
   const [authorFilter, setAuthorFilter] = useState<Set<string>>(new Set());
   const [labelFilter, setLabelFilter] = useState<Set<string>>(new Set());
+  // Session-scoped like the author/label picks, and reset with them.
+  const [approvalPick, setApprovalPick] = useState<ApprovalFilter>("any");
 
   // Reset DURING RENDER (React's adjust-state-on-prop-change pattern), not in an
   // effect: the panels take a new `repoPath` without remounting, and an effect runs
@@ -123,6 +133,7 @@ export function useRemoteListFilter(opts: {
     setSeenRepo(repoPath);
     setAuthorFilter(new Set());
     setLabelFilter(new Set());
+    setApprovalPick("any");
   }
 
   const assignedToMe =
@@ -133,6 +144,8 @@ export function useRemoteListFilter(opts: {
   const groupByReview =
     canGroupByReview && isPulls && prefs.pulls.groupByReview;
   const chosenTeams = isPulls && canFilterTeam ? prefs.pulls.teams : [];
+  const approval: ApprovalFilter =
+    isPulls && canFilterApproved ? approvalPick : "any";
 
   // `tabActive` mirrors the review-state gate in the PR panel: a backstop for a
   // paginated walk of the viewer's `user/teams`, so it waits until its panel is on
@@ -189,6 +202,7 @@ export function useRemoteListFilter(opts: {
   const filter = buildFilter({
     assignedToMe,
     reviewRequestedMe,
+    approvedByMe: approval === "approved",
     teams: effectiveTeams,
     authors,
     labels: serverLabels,
@@ -205,13 +219,18 @@ export function useRemoteListFilter(opts: {
     (reviewRequestedMe ? 1 : 0) +
     (teamAxisCounts ? 1 : 0) +
     authors.length +
-    labelFilter.size;
+    labelFilter.size +
+    (approval !== "any" ? 1 : 0);
 
   // Local PRs/issues have no forge assignee or reviewer, so any active "mine"
   // axis excludes them — measured against the EFFECTIVE axes, since an all-stale
   // team choice filters nothing and must not hide the local section either.
+  // A local PR has no forge approval either, so "approved by me" excludes them too.
   const mineActive =
-    assignedToMe || reviewRequestedMe || effectiveTeams.length > 0;
+    assignedToMe ||
+    reviewRequestedMe ||
+    effectiveTeams.length > 0 ||
+    approval === "approved";
 
   const preset = derivePreset({
     isPulls,
@@ -219,7 +238,8 @@ export function useRemoteListFilter(opts: {
     reviewRequestedMe,
     groupByReview,
     teamCount: chosenTeams.length,
-    valueAxisCount: authors.length + labelFilter.size,
+    valueAxisCount:
+      authors.length + labelFilter.size + (approval !== "any" ? 1 : 0),
   });
   // The same scope read from the prefs with no capability gate: while the forge
   // is unanswered every gate is false and `preset` reads "all", but a waiting
@@ -232,7 +252,8 @@ export function useRemoteListFilter(opts: {
     reviewRequestedMe: isPulls && prefs.pulls.reviewRequestedMe,
     groupByReview: isPulls && prefs.pulls.groupByReview,
     teamCount: isPulls ? prefs.pulls.teams.length : 0,
-    valueAxisCount: authorFilter.size + labelFilter.size,
+    valueAxisCount:
+      authorFilter.size + labelFilter.size + (approvalPick !== "any" ? 1 : 0),
   });
 
   /**
@@ -260,6 +281,7 @@ export function useRemoteListFilter(opts: {
     if (next === "all") {
       setAuthorFilter(new Set());
       setLabelFilter(new Set());
+      setApprovalPick("any");
     }
     if (!isPulls) {
       writePrefs({ ...prefs, issues: { assignedToMe: next !== "all" } });
@@ -372,6 +394,9 @@ export function useRemoteListFilter(opts: {
     authorFilter,
     labelFilter,
     toggleValue,
+    /** The effective own-approval axis ("any" where the provider has none). */
+    approval,
+    setApproval: setApprovalPick,
     activeFilterCount,
     mineActive,
   };
@@ -380,6 +405,7 @@ export function useRemoteListFilter(opts: {
 function buildFilter(axes: {
   assignedToMe: boolean;
   reviewRequestedMe: boolean;
+  approvedByMe: boolean;
   teams: string[];
   authors: string[];
   labels: string[];
@@ -387,6 +413,7 @@ function buildFilter(axes: {
   const f: RemoteListFilter = {};
   if (axes.assignedToMe) f.assignedToMe = true;
   if (axes.reviewRequestedMe) f.reviewRequestedMe = true;
+  if (axes.approvedByMe) f.approvedByMe = true;
   if (axes.teams.length > 0) f.teams = axes.teams;
   if (axes.authors.length > 0) f.authors = axes.authors;
   if (axes.labels.length > 0) f.labels = axes.labels;
