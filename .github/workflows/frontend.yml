@@ -11,6 +11,8 @@ name: frontend
 # aggregates them, so the required context fails unless every one succeeded.
 
 on:
+  # A manual run from the Actions tab: a fork's first push predates its Actions.
+  workflow_dispatch:
   pull_request:
   push:
     branches:
