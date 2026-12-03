@@ -167,6 +167,7 @@ fn item_from_intake(raw: GhSearchItem, default_is_pull_request: bool) -> Option<
         // strings ACROSS providers, so every arm folds through the one normalizer.
         updated_at: normalize_updated_at(&raw.updated_at.unwrap_or_default()),
         author_login: raw.author.and_then(|a| a.login).filter(|l| !l.is_empty()),
+        approved_by_me: false,
     })
 }
 
@@ -313,6 +314,7 @@ mod tests {
         assert_eq!(
             keys,
             [
+                "approvedByMe",
                 "authorLogin",
                 "host",
                 "isDraft",
@@ -343,6 +345,8 @@ mod tests {
                 // gh's `…SSZ` is zero-padded to the merge's fixed width.
                 "updatedAt": "2026-09-05T23:21:02.000Z",
                 "authorLogin": "octo-cat",
+                // GitLab's mark; never set on a GitHub row.
+                "approvedByMe": false,
             })
         );
 

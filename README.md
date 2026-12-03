@@ -662,7 +662,8 @@ in one click.
   my review**, and **Reviewed** groups, so a triage pass knows where to
   start. The grouping is GitHub-only, and GitHub is also where your
   **teams**' review requests can join the filter. On **GitLab**, every open
-  merge request you approved carries an **Approved by you** mark in the list,
+  merge request you approved carries an **Approved by you** mark in the list
+  (and an **Approved** mark in **My work**),
   and the funnel adds **Approved by me** (filtered across the whole project)
   and **Not approved by me** (which hides your approvals from the merge
   requests already loaded). Your scope choice is
@@ -1086,7 +1087,8 @@ anything awaiting your review; **GitLab** adds the merge requests and
 issues from each host you're signed in to, and **Bitbucket** the pull
 requests from your recent repositories. Newest first, so what's waiting
 on you is one screen away instead of one repository at a time. Every row
-carries the mark of the forge it came from, each forge loads on its own,
+carries the mark of the forge it came from, a GitLab merge request you
+approved says **Approved**, each forge loads on its own,
 and a forge you haven't connected simply doesn't appear. Narrow it with
 the **All / Pull requests / Issues** tabs and a filter box that takes
 arrow keys and Enter, then press Enter on a row: an item from a

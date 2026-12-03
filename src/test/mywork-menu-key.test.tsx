@@ -94,6 +94,7 @@ const item = (repoName: string, number: number): MyWorkItem => ({
   title: `${repoName} ${number}`,
   isPullRequest: true,
   isDraft: false,
+  approvedByMe: false,
   repoFullName: `acme/${repoName}`,
   repoOwner: "acme",
   repoName,

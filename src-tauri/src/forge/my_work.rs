@@ -58,6 +58,9 @@ pub struct MyWorkItem {
     /// arm must normalize or mixed spellings mis-order silently.
     pub updated_at: String,
     pub author_login: Option<String>,
+    /// The viewer approved this merge request. GitLab only, where the list can be
+    /// asked for it; false on the other providers and for every issue.
+    pub approved_by_me: bool,
 }
 
 /// One page of the inbox, and whether anything was left off it.
@@ -198,6 +201,7 @@ mod tests {
             url: url.into(),
             updated_at: updated.into(),
             author_login: Some("someone".into()),
+            approved_by_me: false,
         }
     }
 
@@ -229,6 +233,7 @@ mod tests {
         assert_eq!(
             keys,
             [
+                "approvedByMe",
                 "authorLogin",
                 "host",
                 "isDraft",

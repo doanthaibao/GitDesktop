@@ -69,6 +69,7 @@ const item = (
   title: `${isPullRequest ? "request" : "issue"} ${number}`,
   isPullRequest,
   isDraft: false,
+  approvedByMe: false,
   repoFullName: "acme/app",
   repoOwner: "acme",
   repoName: "app",
@@ -134,5 +135,27 @@ describe("My work numbers a request by its forge's sigil and an issue with #", (
     expect(numberOf(issue)).toBe("#1");
     expect(glyphOf(request)).toBe(kind);
     expect(glyphOf(issue)).toBe("Issue");
+  });
+  it("marks only the merge request the viewer approved, in words", () => {
+    const approved = { ...item("gitlab", 2, true), approvedByMe: true };
+    const waiting = item("gitlab", 3, true);
+    data.provider = "gitlab";
+    data.items = [approved, waiting];
+    useUiStore.setState({ view: "mywork" });
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <MyWorkScreen />
+      </QueryClientProvider>,
+    );
+    const mark = (it: MyWorkItem) =>
+      document.querySelector(
+        `[data-my-work-url="${it.url}"] [aria-label="You approved this merge request"]`,
+      );
+    expect(mark(approved)).toHaveTextContent("Approved");
+    expect(mark(waiting)).toBeNull();
   });
 });

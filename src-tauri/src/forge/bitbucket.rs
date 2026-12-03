@@ -755,6 +755,7 @@ fn my_work_item_from_value(raw: &serde_json::Value) -> Option<MyWorkItem> {
             .and_then(Value::as_str)
             .filter(|l| !l.is_empty())
             .map(str::to_string),
+        approved_by_me: false,
     })
 }
 

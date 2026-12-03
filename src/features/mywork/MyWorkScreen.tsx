@@ -5,6 +5,7 @@ import {
   CircleDashedIcon,
   CircleNotchIcon,
   GitPullRequestIcon,
+  SealCheckIcon,
 } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -1171,6 +1172,18 @@ function MyWorkRow({
         <Badge variant="secondary" className="h-4">
           Draft
         </Badge>
+      )}
+      {/* Text beside the glyph: the mark never rests on colour or shape alone. */}
+      {item.approvedByMe && (
+        <span
+          role="img"
+          aria-label={`You approved this ${typeLabel.toLowerCase()}`}
+          title={`You approved this ${typeLabel.toLowerCase()}`}
+          className="flex shrink-0 items-center gap-1 text-success"
+        >
+          <SealCheckIcon className="size-3" aria-hidden />
+          Approved
+        </span>
       )}
       {/* The glyph is decorative, so the forge rides the row's ACCESSIBLE text,
           announced after the name (rows are scanned by repo): one name can live

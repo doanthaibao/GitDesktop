@@ -373,6 +373,8 @@ fn my_work_item_from_value(raw: &serde_json::Value, is_pull_request: bool) -> Op
             .and_then(serde_json::Value::as_str)
             .filter(|l| !l.is_empty())
             .map(str::to_string),
+        // Marked afterwards, from the approved-by-me read ([`mark_approved`]).
+        approved_by_me: false,
     })
 }
 
@@ -420,6 +422,45 @@ async fn my_work_leg(
     })
 }
 
+/// The web URLs of the open merge requests the viewer approved, from one
+/// `approved_by_usernames[]` page. Tolerant throughout: the set only decorates rows
+/// the scopes already fetched, so an unreadable body or element marks nothing.
+fn approved_urls_from(body: &str) -> std::collections::HashSet<String> {
+    serde_json::from_str::<Vec<serde_json::Value>>(body)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|v| v.get("web_url").and_then(serde_json::Value::as_str))
+        .filter(|u| !u.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// Flag every merge request row whose URL the approved set holds. Issues have no
+/// approvals and are never flagged, whatever the set carries.
+fn mark_approved(legs: &mut [MyWorkLeg], approved: &std::collections::HashSet<String>) {
+    for item in legs.iter_mut().flat_map(|leg| leg.items.iter_mut()) {
+        item.approved_by_me = item.is_pull_request && approved.contains(&item.url);
+    }
+}
+
+/// The viewer's approved open merge requests on one host, newest-updated first so
+/// a full page drops the stalest. A failed read answers the empty set: a missing
+/// mark is the safe direction, and it must not cost the host its rows.
+async fn my_work_approved_urls(
+    hostname: &str,
+    reviewer: &str,
+) -> std::collections::HashSet<String> {
+    let per_page = GITLAB_MY_WORK_PER_PAGE;
+    let endpoint = format!(
+        "merge_requests?scope=all&approved_by_usernames[]={reviewer}&state=opened\
+         &order_by=updated_at&sort=desc&per_page={per_page}"
+    );
+    match run_glab_api_for_host(hostname, &[&endpoint], GLAB_NETWORK_TIMEOUT).await {
+        Ok(out) => approved_urls_from(&out.stdout_lossy()),
+        Err(_) => std::collections::HashSet::new(),
+    }
+}
+
 /// Every open merge request and issue on ONE host: five scopes, since GitLab has
 /// no `involves:` equivalent — MRs authored / assigned / awaiting the user's
 /// review, and issues authored / assigned. The review scope needs the username
@@ -460,13 +501,16 @@ async fn my_work_for_host(hostname: &str) -> AppResult<Vec<MyWorkLeg>> {
     ];
     // Independent reads of one host — run them concurrently (no spawn, so they may
     // borrow) and take the FIRST error in leg order.
-    let fetched = crate::forge::futures_join_all(
-        scopes
-            .iter()
-            .map(|(endpoint, is_pull_request)| my_work_leg(endpoint, hostname, *is_pull_request)),
-    )
-    .await;
-    fetched.into_iter().collect()
+    // The approved set rides beside them: it decorates their rows and fails open.
+    let (fetched, approved) = tokio::join!(
+        crate::forge::futures_join_all(scopes.iter().map(|(endpoint, is_pull_request)| {
+            my_work_leg(endpoint, hostname, *is_pull_request)
+        }),),
+        my_work_approved_urls(hostname, &reviewer),
+    );
+    let mut legs: Vec<MyWorkLeg> = fetched.into_iter().collect::<AppResult<_>>()?;
+    mark_approved(&mut legs, &approved);
+    Ok(legs)
 }
 
 /// Every open merge request and issue involving the signed-in GitLab user, across
@@ -15064,13 +15108,65 @@ pub async fn fork_activity(repo_path: &str) -> AppResult<ForgeForkActivity> {
 #[cfg(test)]
 mod my_work_tests {
     use super::{
-        my_work_column, my_work_hostname, my_work_item_from_value, my_work_project_from_web_url,
-        reviewer_filter,
+        approved_urls_from, mark_approved, my_work_column, my_work_hostname,
+        my_work_item_from_value, my_work_project_from_web_url, reviewer_filter,
     };
     use crate::error::AppError;
     use crate::forge::model::Provider;
     use crate::forge::my_work::{MyWorkItem, MyWorkLeg};
     use serde_json::json;
+
+    #[test]
+    fn the_approved_read_marks_merge_requests_by_url_and_never_issues() {
+        let approved = approved_urls_from(
+            r#"[{"iid":10,"web_url":"https://gitlab.com/g/p/-/merge_requests/10"},
+                {"iid":11,"web_url":""},{"iid":12},
+                {"iid":5,"web_url":"https://gitlab.com/g/p/-/issues/5"}]"#,
+        );
+        assert_eq!(approved.len(), 2);
+        let mr = |n: u64| {
+            my_work_item_from_value(
+                &json!({"iid": n, "title": "t",
+                    "web_url": format!("https://gitlab.com/g/p/-/merge_requests/{n}")}),
+                true,
+            )
+            .expect("an addressable merge request")
+        };
+        let issue = my_work_item_from_value(
+            &json!({"iid": 5, "title": "t", "web_url": "https://gitlab.com/g/p/-/issues/5"}),
+            false,
+        )
+        .expect("an addressable issue");
+        assert!(
+            !mr(10).approved_by_me,
+            "unmarked until the approved read lands"
+        );
+        let mut legs = vec![
+            MyWorkLeg {
+                items: vec![mr(10), mr(13)],
+                capped: false,
+            },
+            MyWorkLeg {
+                items: vec![mr(10), issue],
+                capped: false,
+            },
+        ];
+        mark_approved(&mut legs, &approved);
+        let flags: Vec<bool> = legs
+            .iter()
+            .flat_map(|l| l.items.iter().map(|i| i.approved_by_me))
+            .collect();
+        // The same request in two scopes is marked in both; the issue never is.
+        assert_eq!(flags, [true, false, true, false]);
+    }
+
+    #[test]
+    fn an_unreadable_approved_read_marks_nothing() {
+        // An error object, or anything that is not a list, is no approvals at all.
+        assert!(approved_urls_from(r#"{"message":"401 Unauthorized"}"#).is_empty());
+        assert!(approved_urls_from("").is_empty());
+        assert!(approved_urls_from("[]").is_empty());
+    }
 
     /// One host's legs, carrying a single item so the merge has something to fold.
     fn host_legs(url: &str) -> Vec<MyWorkLeg> {
@@ -15087,6 +15183,7 @@ mod my_work_tests {
                 host: "gitlab.com".into(),
                 url: url.into(),
                 updated_at: "2026-09-05T00:00:00.000Z".into(),
+                approved_by_me: false,
                 author_login: None,
             }],
             capped: false,

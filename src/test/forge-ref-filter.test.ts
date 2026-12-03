@@ -58,6 +58,7 @@ const item = (
   title: "Tidy the parser",
   isPullRequest,
   isDraft: false,
+  approvedByMe: false,
   repoFullName: "o/r",
   repoOwner: "o",
   repoName: "r",

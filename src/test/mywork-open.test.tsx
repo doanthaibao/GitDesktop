@@ -132,6 +132,7 @@ const item = (
   title: `${repoName} ${number}`,
   isPullRequest,
   isDraft: false,
+  approvedByMe: false,
   repoFullName: `acme/${repoName}`,
   repoOwner: "acme",
   repoName,
