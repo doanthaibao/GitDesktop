@@ -4,6 +4,10 @@ import { prRef } from "@/lib/pulls/pr-state";
 /** Which slice of the inbox the tab strip is showing. */
 export type MyWorkTab = "all" | "prs" | "issues";
 
+/** The review filter: every item, only the requests the viewer reviewed or
+ *  approved, or only the requests still waiting on them. */
+export type MyWorkReview = "any" | "done" | "todo";
+
 export const MY_WORK_LISTBOX_ID = "my-work-listbox";
 
 /** Stable DOM id per row, so the filter input's aria-activedescendant can point
@@ -64,9 +68,15 @@ export function filterMyWork(
   items: readonly MyWorkItem[],
   tab: MyWorkTab,
   query: string,
+  review: MyWorkReview = "any",
 ): MyWorkItem[] {
   const q = query.trim().toLowerCase();
   return items.filter((item) => {
+    // A review state is a request's: either pick leaves the issues out.
+    if (review !== "any") {
+      if (!item.isPullRequest) return false;
+      if (item.reviewedByMe !== (review === "done")) return false;
+    }
     if (tab === "prs" && !item.isPullRequest) return false;
     if (tab === "issues" && item.isPullRequest) return false;
     if (!q) return true;
@@ -77,6 +87,17 @@ export function filterMyWork(
       myWorkRef(item).toLowerCase().includes(q)
     );
   });
+}
+
+/** The HTTPS clone URL of a row's repository: its web URL's origin plus the
+ *  repository's full path, the spelling all three forges clone from. "" when
+ *  the row's URL has no parseable origin. */
+export function myWorkCloneUrl(item: MyWorkItem): string {
+  try {
+    return `${new URL(item.url).origin}/${item.repoFullName}.git`;
+  } catch {
+    return "";
+  }
 }
 
 /** The ref a row prints: a request's per-forge sigil (`!12` on GitLab), and

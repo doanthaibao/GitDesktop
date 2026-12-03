@@ -132,7 +132,7 @@ const item = (
   title: `${repoName} ${number}`,
   isPullRequest,
   isDraft: false,
-  approvedByMe: false,
+  reviewedByMe: false,
   repoFullName: `acme/${repoName}`,
   repoOwner: "acme",
   repoName,
@@ -431,7 +431,8 @@ describe("My work open", () => {
     const refusal = new Error("the opener refused");
 
     it("when no clone is among the recents", async () => {
-      const pr = item("widgets", 12, true, "2026-01-02T00:00:00Z");
+      // An issue: a request with no clone offers one instead of the browser.
+      const pr = item("widgets", 12, false, "2026-01-02T00:00:00Z");
       data.items = [pr];
       data.recents = [];
       opened.mockRejectedValueOnce(refusal);

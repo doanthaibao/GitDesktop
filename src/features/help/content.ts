@@ -320,8 +320,10 @@ there stays put while it catches up.
 Each row is a single line: a pull-request or issue glyph, the item's number, its
 title, then the forge's mark beside the repository it lives in, and when it last
 changed. That mark is monochrome, drawn in the same ink as the rest of the row.
-A draft pull or merge request carries a Draft badge after its title, and a **GitLab**
-merge request you approved carries an **Approved** mark there too. The
+A draft pull or merge request carries a Draft badge after its title. A **GitHub** pull
+request you have submitted a review on carries a **Reviewed** mark there, and a
+**GitLab** merge request you approved an **Approved** mark. Bitbucket rows carry
+neither. The
 number beside the title in the header is how many items came back, and each tab
 carries its own count.
 
@@ -334,8 +336,11 @@ filter that finds nothing is when a missing item matters most.
 
 ## Narrowing and opening
 
-Three tabs pick the slice: **All**, **Pull requests**, and **Issues**. The **filter
-box** beside them matches on **title**, **repository**, or **number** (\`#123\`,
+Three tabs pick the slice: **All**, **Pull requests**, and **Issues**. The **Review
+state** menu beside them keeps **Reviewed or approved by me** (the rows carrying the
+mark above) or **Not reviewed by me yet** (every other pull or merge request, your own
+included); either choice leaves the issues out. The **filter
+box** next to it matches on **title**, **repository**, or **number** (\`#123\`,
 \`!123\` for a GitLab merge request, or just the digits) as you type, filtering
 what's already loaded rather than searching again.
 
@@ -345,12 +350,16 @@ leaving it. Clicking a row does the same thing.
 
 Where a row opens depends on whether GitDesktop recognizes its repository as one of
 yours. An item from a repository you've added usually opens **in the app**: GitDesktop
-switches to that repository and lands on the pull request or issue. Everything else
-opens **on its own host in your browser**. The match reads each repo's resolved owner,
+switches to that repository and lands on the pull request or issue. An issue from any
+other repository opens **on its own host in your browser**. A pull or merge request
+from one offers to **clone the repository** instead, because reading its changes and
+commenting on them in the app needs a clone: choose a folder and GitDesktop clones,
+opens the repository and lands on that request, or take **Open on** the host from the
+same dialog. The match reads each repo's resolved owner,
 host, and the name its remote spells, so a clone sitting in a folder you renamed still
 counts as yours once GitDesktop has looked at it; one you added moments ago, before any
 of that is resolved, can still go to the browser. The **↗** on a row marks the ones
-GitDesktop already knows open in the browser; a row without it can still land there
+GitDesktop has no clone of; a row without it can still land there
 when its checkout can't be confirmed at open time, or not within a moment (a folder on a
 drive that doesn't answer, say). The inbox itself changes nothing: it finds the item
 and hands you to the place where you can act on it.

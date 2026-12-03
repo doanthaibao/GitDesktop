@@ -9,6 +9,8 @@
 //! behavior rejects `isDraft` on `search issues`, so involved PRs need their own
 //! `search prs` leg. Their results ride the neutral [`merge_legs`].
 
+use std::collections::HashSet;
+
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -128,6 +130,43 @@ const REVIEW_REQUESTED_ARGS: &[&str] = &[
     MY_WORK_PR_FIELDS,
 ];
 
+/// The open pull requests the user has submitted a review on. It adds no rows: it
+/// only marks the ones the legs above returned, so it asks for the URL alone.
+/// Sorted like them, so a full page drops the stalest reviews first.
+const REVIEWED_BY_ARGS: &[&str] = &[
+    "search",
+    "prs",
+    "--reviewed-by=@me",
+    "--state=open",
+    "--limit",
+    "200",
+    "--sort",
+    "updated",
+    "--order",
+    "desc",
+    "--json",
+    "url",
+];
+
+/// The URLs in a reviewed-by answer. Tolerant throughout: the set only decorates
+/// rows already fetched, so an unreadable body or hit marks nothing.
+fn reviewed_urls_from(stdout: &str) -> HashSet<String> {
+    serde_json::from_str::<Vec<Value>>(stdout)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|hit| hit.get("url").and_then(Value::as_str))
+        .filter(|url| !url.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// Flag every pull request row whose URL the reviewed set holds; an issue never is.
+fn mark_reviewed(legs: &mut [MyWorkLeg], reviewed: &HashSet<String>) {
+    for item in legs.iter_mut().flat_map(|leg| leg.items.iter_mut()) {
+        item.reviewed_by_me = item.is_pull_request && reviewed.contains(&item.url);
+    }
+}
+
 /// Narrow one intake hit to a wire item, or `None` when it can't address
 /// anything: a hit without number, title, url, or a splittable `owner/name` has
 /// no usable link, so it is dropped rather than rendered broken.
@@ -167,7 +206,8 @@ fn item_from_intake(raw: GhSearchItem, default_is_pull_request: bool) -> Option<
         // strings ACROSS providers, so every arm folds through the one normalizer.
         updated_at: normalize_updated_at(&raw.updated_at.unwrap_or_default()),
         author_login: raw.author.and_then(|a| a.login).filter(|l| !l.is_empty()),
-        approved_by_me: false,
+        // Marked afterwards, from the reviewed-by read ([`mark_reviewed`]).
+        reviewed_by_me: false,
     })
 }
 
@@ -199,9 +239,10 @@ fn parse_my_work(stdout: &str, default_is_pull_request: bool) -> AppResult<MyWor
 /// Every open pull request and issue involving the signed-in GitHub user,
 /// across every repo they can see, plus the ones awaiting their review.
 ///
-/// Sequential rather than concurrent: three `gh` spawns keep the failure mode
+/// Sequential rather than concurrent: the `gh` spawns keep the failure mode
 /// simple, and any leg failing fails the call rather than partially filling the
-/// inbox.
+/// inbox. The reviewed-by read is the exception: it only marks rows, so its
+/// failure leaves them unmarked instead of costing the inbox.
 pub async fn my_work() -> AppResult<MyWorkPage> {
     let involves_prs = run_gh(None, INVOLVES_PRS_ARGS, GH_NETWORK_TIMEOUT).await?;
     let involves_prs = parse_my_work(&involves_prs.stdout_lossy(), true)?;
@@ -210,18 +251,21 @@ pub async fn my_work() -> AppResult<MyWorkPage> {
     let review_requested = run_gh(None, REVIEW_REQUESTED_ARGS, GH_NETWORK_TIMEOUT).await?;
     // `gh search prs`: an omitted `isPullRequest` still means PR.
     let review_requested = parse_my_work(&review_requested.stdout_lossy(), true)?;
-    Ok(merge_legs(
-        vec![involves_prs, involves_issues, review_requested],
-        MY_WORK_LIMIT,
-    ))
+    let mut legs = vec![involves_prs, involves_issues, review_requested];
+    let reviewed = match run_gh(None, REVIEWED_BY_ARGS, GH_NETWORK_TIMEOUT).await {
+        Ok(out) => reviewed_urls_from(&out.stdout_lossy()),
+        Err(_) => HashSet::new(),
+    };
+    mark_reviewed(&mut legs, &reviewed);
+    Ok(merge_legs(legs, MY_WORK_LIMIT))
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        merge_legs, parse_my_work, MyWorkItem, MyWorkLeg, MyWorkPage, INVOLVES_ISSUES_ARGS,
-        INVOLVES_PRS_ARGS, MY_WORK_ISSUE_FIELDS, MY_WORK_LIMIT, MY_WORK_PR_FIELDS,
-        REVIEW_REQUESTED_ARGS,
+        mark_reviewed, merge_legs, parse_my_work, reviewed_urls_from, MyWorkItem, MyWorkLeg,
+        MyWorkPage, INVOLVES_ISSUES_ARGS, INVOLVES_PRS_ARGS, MY_WORK_ISSUE_FIELDS, MY_WORK_LIMIT,
+        MY_WORK_PR_FIELDS, REVIEWED_BY_ARGS, REVIEW_REQUESTED_ARGS,
     };
     use serde_json::{json, Value};
 
@@ -241,6 +285,39 @@ mod tests {
     /// Byte-faithful except the human author's login and profile URL use
     /// `octo-cat` / `https://github.com/octo-cat`; bot and repo names are unchanged.
     const GH_PR_FIXTURE: &str = r#"[{"author":{"id":"MDQ6VXNlcjYwMzA4Njcw","is_bot":false,"login":"octo-cat","type":"User","url":"https://github.com/octo-cat"},"isDraft":false,"isPullRequest":true,"number":512,"repository":{"name":"dispatch","nameWithOwner":"BetaBots-LLC/dispatch"},"title":"chore(deps,ci/cd): refresh runtimes, dependencies, and release tooling","updatedAt":"2026-10-06T16:12:01Z","url":"https://github.com/BetaBots-LLC/dispatch/pull/512"},{"author":{"id":"MDQ6VXNlcjYwMzA4Njcw","is_bot":false,"login":"octo-cat","type":"User","url":"https://github.com/octo-cat"},"isDraft":false,"isPullRequest":true,"number":7,"repository":{"name":"GitDesktopTesting","nameWithOwner":"theBGuy/GitDesktopTesting"},"title":"Add order total helper","updatedAt":"2026-10-06T02:23:11Z","url":"https://github.com/theBGuy/GitDesktopTesting/pull/7"},{"author":{"id":"MDM6Qm90NDk2OTkzMzM=","is_bot":false,"login":"dependabot[bot]","type":"Bot","url":"https://github.com/apps/dependabot"},"isDraft":false,"isPullRequest":true,"number":448,"repository":{"name":"GitDesktop","nameWithOwner":"theBGuy/GitDesktop"},"title":"chore(deps): bump ai from 6.0.292 to 6.0.300","updatedAt":"2026-10-02T11:22:16Z","url":"https://github.com/theBGuy/GitDesktop/pull/448"}]"#;
+
+    #[test]
+    fn the_reviewed_read_marks_pull_requests_by_url_and_never_issues() {
+        // Same recency order and cap as the legs whose rows it marks.
+        assert!(REVIEWED_BY_ARGS.starts_with(&["search", "prs"]));
+        for flag in ["--reviewed-by=@me", "--state=open", "updated", "desc"] {
+            assert!(REVIEWED_BY_ARGS.contains(&flag), "{flag}");
+        }
+        let reviewed = reviewed_urls_from(
+            r#"[{"url":"https://github.com/BetaBots-LLC/dispatch/pull/512"},
+                {"url":""},{},
+                {"url":"https://github.com/theBGuy/GitDesktop/issues/309"}]"#,
+        );
+        assert_eq!(reviewed.len(), 2);
+        let mut legs = vec![
+            parse_my_work(GH_PR_FIXTURE, true).unwrap(),
+            parse_my_work(GH_FIXTURE, false).unwrap(),
+        ];
+        assert!(legs
+            .iter()
+            .all(|l| l.items.iter().all(|i| !i.reviewed_by_me)));
+        mark_reviewed(&mut legs, &reviewed);
+        let marked: Vec<u64> = legs
+            .iter()
+            .flat_map(|l| l.items.iter())
+            .filter(|i| i.reviewed_by_me)
+            .map(|i| i.number)
+            .collect();
+        // #309 is in the set but is an issue: only the pull request is marked.
+        assert_eq!(marked, [512]);
+        assert!(reviewed_urls_from(r#"{"message":"Bad credentials"}"#).is_empty());
+        assert!(reviewed_urls_from("").is_empty());
+    }
 
     #[test]
     fn my_work_maps_the_real_pull_request_fixture() {
@@ -314,7 +391,6 @@ mod tests {
         assert_eq!(
             keys,
             [
-                "approvedByMe",
                 "authorLogin",
                 "host",
                 "isDraft",
@@ -324,6 +400,7 @@ mod tests {
                 "repoFullName",
                 "repoName",
                 "repoOwner",
+                "reviewedByMe",
                 "title",
                 "updatedAt",
                 "url",
@@ -345,8 +422,8 @@ mod tests {
                 // gh's `…SSZ` is zero-padded to the merge's fixed width.
                 "updatedAt": "2026-09-05T23:21:02.000Z",
                 "authorLogin": "octo-cat",
-                // GitLab's mark; never set on a GitHub row.
-                "approvedByMe": false,
+                // Set only by the reviewed-by read, which this parse never runs.
+                "reviewedByMe": false,
             })
         );
 

@@ -1,6 +1,6 @@
 import { useSelector } from "@tanstack/react-store";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { useEffectEvent } from "react";
+import { type ReactNode, useEffectEvent } from "react";
 import { PathText } from "@/components/path-text";
 import { Button } from "@/components/ui/button";
 import {
@@ -42,9 +42,18 @@ const DEFAULTS = { destination: "", recurseSubmodules: false };
 export function ExploreCloneDialog({
   target,
   onOpenChange,
+  description,
+  extraAction,
+  afterOpen,
 }: {
   target: ExploreCloneTarget | null;
   onOpenChange: (open: boolean) => void;
+  /** Replaces the dialog's own sentence (a host with a reason to clone). */
+  description?: ReactNode;
+  /** A footer control beside Cancel: the host's way out without cloning. */
+  extraAction?: ReactNode;
+  /** Runs once the clone is open, with its root; skipped if the clone failed. */
+  afterOpen?: (root: string) => void;
 }) {
   const openRecorded = useOpenRecordedRepo();
   const settings = useSettings();
@@ -67,6 +76,7 @@ export function ExploreCloneDialog({
         // landed either way.
         await openRecorded(info);
         onOpenChange(false);
+        afterOpen?.(info.root);
       } catch (e) {
         toastError(e);
       }
@@ -115,8 +125,8 @@ export function ExploreCloneDialog({
           <DialogHeader>
             <DialogTitle className="pr-8">Clone {target?.name}</DialogTitle>
             <DialogDescription>
-              Choose a folder to clone into. Clones over HTTPS or SSH using your
-              system git credentials.
+              {description ??
+                "Choose a folder to clone into. Clones over HTTPS or SSH using your system git credentials."}
             </DialogDescription>
           </DialogHeader>
 
@@ -165,6 +175,7 @@ export function ExploreCloneDialog({
           </div>
 
           <DialogFooter>
+            {extraAction}
             <Button
               type="button"
               variant="outline"

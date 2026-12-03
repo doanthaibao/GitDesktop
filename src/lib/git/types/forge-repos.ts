@@ -113,9 +113,10 @@ export interface MyWorkItem {
   url: string;
   updatedAt: string;
   authorLogin?: string | null;
-  /** The viewer approved this merge request. GitLab only; false elsewhere and
-   *  for issues. */
-  approvedByMe: boolean;
+  /** The viewer is done reviewing this request, as far as its forge says: a
+   *  submitted review on GitHub, an approval on GitLab. False on Bitbucket
+   *  (never asked) and for issues. */
+  reviewedByMe: boolean;
   /** Which forge the row came from. The rows of several providers merge into one
    *  list, so the item carries its own provider rather than inheriting the
    *  screen's — it drives the row glyph and the per-row open/link copy. */

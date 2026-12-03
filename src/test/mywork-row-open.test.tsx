@@ -118,7 +118,7 @@ const item = (
   title: `${repoName} ${number}`,
   isPullRequest,
   isDraft: false,
-  approvedByMe: false,
+  reviewedByMe: false,
   repoFullName: `acme/${repoName}`,
   repoOwner: "acme",
   repoName,
@@ -376,24 +376,26 @@ describe("My work rows", () => {
 
   describe("D: one multi-click gesture opens a row once", () => {
     const remote = item("widgets", 12, true, "2026-01-02T00:00:00Z");
+    // The browser-only rows are issues: a request with no clone offers one.
+    const remoteIssue = item("widgets", 13, false, "2026-01-02T00:00:00Z");
 
     it("a double click on a browser-only row opens one page", async () => {
-      data.items = [remote];
+      data.items = [remoteIssue];
       data.recents = [];
       renderScreen();
-      fireEvent.click(rowOf(remote), { detail: 1 });
-      fireEvent.click(rowOf(remote), { detail: 2 });
+      fireEvent.click(rowOf(remoteIssue), { detail: 1 });
+      fireEvent.click(rowOf(remoteIssue), { detail: 2 });
       await advance(0);
       expect(opened).toHaveBeenCalledTimes(1);
-      expect(opened).toHaveBeenCalledWith(remote.url);
+      expect(opened).toHaveBeenCalledWith(remoteIssue.url);
     });
 
     it("a triple click on a browser-only row opens one page", async () => {
-      data.items = [remote];
+      data.items = [remoteIssue];
       data.recents = [];
       renderScreen();
       for (const detail of [1, 2, 3]) {
-        fireEvent.click(rowOf(remote), { detail });
+        fireEvent.click(rowOf(remoteIssue), { detail });
       }
       await advance(0);
       expect(opened).toHaveBeenCalledTimes(1);
@@ -414,13 +416,13 @@ describe("My work rows", () => {
       ["a single click", 1],
       ["a keyboard-synthesized click", 0],
     ] as const)("%s opens once", async (_label, detail) => {
-      data.items = [remote];
+      data.items = [remoteIssue];
       data.recents = [];
       renderScreen();
-      fireEvent.click(rowOf(remote), { detail });
+      fireEvent.click(rowOf(remoteIssue), { detail });
       await advance(0);
       expect(opened).toHaveBeenCalledTimes(1);
-      expect(opened).toHaveBeenCalledWith(remote.url);
+      expect(opened).toHaveBeenCalledWith(remoteIssue.url);
     });
 
     it("a shift-click still opens the main workspace", async () => {
@@ -463,14 +465,14 @@ describe("My work rows", () => {
     });
 
     it("Enter on the filter box still opens", async () => {
-      data.items = [remote];
+      data.items = [remoteIssue];
       data.recents = [];
       const input = renderScreen();
       fireEvent.keyDown(input, { key: "ArrowDown" });
       fireEvent.keyDown(input, { key: "Enter" });
       await advance(0);
       expect(opened).toHaveBeenCalledTimes(1);
-      expect(opened).toHaveBeenCalledWith(remote.url);
+      expect(opened).toHaveBeenCalledWith(remoteIssue.url);
     });
   });
 });

@@ -58,9 +58,11 @@ pub struct MyWorkItem {
     /// arm must normalize or mixed spellings mis-order silently.
     pub updated_at: String,
     pub author_login: Option<String>,
-    /// The viewer approved this merge request. GitLab only, where the list can be
-    /// asked for it; false on the other providers and for every issue.
-    pub approved_by_me: bool,
+    /// The viewer is done reviewing this request, as far as its forge can say: a
+    /// submitted review on GitHub (`reviewed-by:`), an approval on GitLab
+    /// (`approved_by_usernames[]`). False on Bitbucket, which is not asked, and
+    /// for every issue.
+    pub reviewed_by_me: bool,
 }
 
 /// One page of the inbox, and whether anything was left off it.
@@ -201,7 +203,7 @@ mod tests {
             url: url.into(),
             updated_at: updated.into(),
             author_login: Some("someone".into()),
-            approved_by_me: false,
+            reviewed_by_me: false,
         }
     }
 
@@ -233,7 +235,6 @@ mod tests {
         assert_eq!(
             keys,
             [
-                "approvedByMe",
                 "authorLogin",
                 "host",
                 "isDraft",
@@ -243,6 +244,7 @@ mod tests {
                 "repoFullName",
                 "repoName",
                 "repoOwner",
+                "reviewedByMe",
                 "title",
                 "updatedAt",
                 "url",

@@ -89,12 +89,16 @@ vi.mock("@/lib/toast", async (importOriginal) => ({
 
 const opened = vi.mocked(openUrl);
 
-const item = (repoName: string, number: number): MyWorkItem => ({
+const item = (
+  repoName: string,
+  number: number,
+  isPullRequest = true,
+): MyWorkItem => ({
   number,
   title: `${repoName} ${number}`,
-  isPullRequest: true,
+  isPullRequest,
   isDraft: false,
-  approvedByMe: false,
+  reviewedByMe: false,
   repoFullName: `acme/${repoName}`,
   repoOwner: "acme",
   repoName,
@@ -246,6 +250,9 @@ describe("with rendered rows", () => {
   });
 
   it("MK10: arrow keys move the active row and Enter opens it", async () => {
+    // Issues: with no clone among the recents an issue is a browser link,
+    // where a request offers a clone instead.
+    data.items = [item("alpha", 3, false), item("beta", 2, false)];
     const { input } = renderScreen();
     const rows = screen.getAllByRole("option");
     fireEvent.keyDown(input, { key: "ArrowDown" });

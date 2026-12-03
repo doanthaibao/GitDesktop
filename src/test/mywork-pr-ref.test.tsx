@@ -69,7 +69,7 @@ const item = (
   title: `${isPullRequest ? "request" : "issue"} ${number}`,
   isPullRequest,
   isDraft: false,
-  approvedByMe: false,
+  reviewedByMe: false,
   repoFullName: "acme/app",
   repoOwner: "acme",
   repoName: "app",
@@ -137,7 +137,7 @@ describe("My work numbers a request by its forge's sigil and an issue with #", (
     expect(glyphOf(issue)).toBe("Issue");
   });
   it("marks only the merge request the viewer approved, in words", () => {
-    const approved = { ...item("gitlab", 2, true), approvedByMe: true };
+    const approved = { ...item("gitlab", 2, true), reviewedByMe: true };
     const waiting = item("gitlab", 3, true);
     data.provider = "gitlab";
     data.items = [approved, waiting];

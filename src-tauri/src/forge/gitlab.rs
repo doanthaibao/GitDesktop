@@ -374,7 +374,7 @@ fn my_work_item_from_value(raw: &serde_json::Value, is_pull_request: bool) -> Op
             .filter(|l| !l.is_empty())
             .map(str::to_string),
         // Marked afterwards, from the approved-by-me read ([`mark_approved`]).
-        approved_by_me: false,
+        reviewed_by_me: false,
     })
 }
 
@@ -439,7 +439,7 @@ fn approved_urls_from(body: &str) -> std::collections::HashSet<String> {
 /// approvals and are never flagged, whatever the set carries.
 fn mark_approved(legs: &mut [MyWorkLeg], approved: &std::collections::HashSet<String>) {
     for item in legs.iter_mut().flat_map(|leg| leg.items.iter_mut()) {
-        item.approved_by_me = item.is_pull_request && approved.contains(&item.url);
+        item.reviewed_by_me = item.is_pull_request && approved.contains(&item.url);
     }
 }
 
@@ -15138,7 +15138,7 @@ mod my_work_tests {
         )
         .expect("an addressable issue");
         assert!(
-            !mr(10).approved_by_me,
+            !mr(10).reviewed_by_me,
             "unmarked until the approved read lands"
         );
         let mut legs = vec![
@@ -15154,7 +15154,7 @@ mod my_work_tests {
         mark_approved(&mut legs, &approved);
         let flags: Vec<bool> = legs
             .iter()
-            .flat_map(|l| l.items.iter().map(|i| i.approved_by_me))
+            .flat_map(|l| l.items.iter().map(|i| i.reviewed_by_me))
             .collect();
         // The same request in two scopes is marked in both; the issue never is.
         assert_eq!(flags, [true, false, true, false]);
@@ -15183,7 +15183,7 @@ mod my_work_tests {
                 host: "gitlab.com".into(),
                 url: url.into(),
                 updated_at: "2026-09-05T00:00:00.000Z".into(),
-                approved_by_me: false,
+                reviewed_by_me: false,
                 author_login: None,
             }],
             capped: false,

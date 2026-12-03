@@ -32,6 +32,13 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -39,6 +46,7 @@ import {
   offlinePendingMessage,
   refreshFailed,
 } from "@/features/conversations/remote-section-state";
+import { ExploreCloneDialog } from "@/features/explore/ExploreCloneDialog";
 import { claimRepoOpen } from "@/features/repository/useOpenRepoByPath";
 import { clipTitleFromText } from "@/lib/clip-title";
 import { copyText } from "@/lib/clipboard";
@@ -82,8 +90,10 @@ import { cn } from "@/lib/utils";
 import {
   filterMyWork,
   MY_WORK_LISTBOX_ID,
+  type MyWorkReview,
   type MyWorkTab,
   mergeMyWorkPages,
+  myWorkCloneUrl,
   myWorkOptionId,
   myWorkRef,
 } from "./mywork-utils";
@@ -97,6 +107,22 @@ function requestLabel(provider: ForgeProvider): string {
   const noun = PR_NOUN[provider];
   return `${noun.charAt(0).toUpperCase()}${noun.slice(1)}`;
 }
+
+/** What "done reviewing" means per forge, and so what a row's mark says: GitHub
+ *  reports a submitted review, GitLab an approval. Bitbucket is never asked, so
+ *  its entry is unreachable and only keeps the Record total. */
+const REVIEW_DONE: Record<ForgeProvider, { mark: string; verb: string }> = {
+  github: { mark: "Reviewed", verb: "reviewed" },
+  gitlab: { mark: "Approved", verb: "approved" },
+  bitbucket: { mark: "Reviewed", verb: "reviewed" },
+};
+
+/** The review filter's options, in menu order. */
+const REVIEW_FILTER_LABELS: Record<MyWorkReview, string> = {
+  any: "Any review state",
+  done: "Reviewed or approved by me",
+  todo: "Not reviewed by me yet",
+};
 
 // Per-provider copy as Records rather than ternary chains, so adding a forge is
 // one entry per surface and no sentence can silently keep another's wording.
@@ -325,6 +351,9 @@ export function MyWorkScreen() {
   const openIssue = useUiStore((s) => s.openIssue);
   const [tab, setTab] = useState<MyWorkTab>("all");
   const [filter, setFilter] = useState("");
+  const [review, setReview] = useState<MyWorkReview>("any");
+  // The request whose repository isn't cloned here, offered a clone to review it.
+  const [cloneItem, setCloneItem] = useState<MyWorkItem | null>(null);
   // The active row is tracked by URL (unique per item) rather than by index, so
   // a filter change can't silently retarget the selection to a different item.
   const [activeUrl, setActiveUrl] = useState<string | null>(null);
@@ -385,7 +414,7 @@ export function MyWorkScreen() {
 
   const items = page.items;
   const prCount = items.filter((i) => i.isPullRequest).length;
-  const visible = filterMyWork(items, tab, filter);
+  const visible = filterMyWork(items, tab, filter, review);
 
   const anySettled = enabledLegs.some(settled);
   const allSettled = enabledLegs.every(settled);
@@ -515,7 +544,10 @@ export function MyWorkScreen() {
     // so PRs and issues are gated alike.
     const candidates = openableMatches(item, recents);
     if (candidates.length === 0) {
-      openUrl(item.url).catch(toastError);
+      // A request can only be reviewed here from a clone, so one with none
+      // offers the clone (and the browser from there); an issue stays a link.
+      if (item.isPullRequest) setCloneItem(item);
+      else openUrl(item.url).catch(toastError);
       return;
     }
     // Claimed here, before the first await but after the browser-only arm, so a
@@ -717,6 +749,24 @@ export function MyWorkScreen() {
             </TabsTrigger>
           </TabsList>
         </Tabs>
+        <Select
+          items={REVIEW_FILTER_LABELS}
+          value={review}
+          onValueChange={(value) => setReview((value as MyWorkReview) ?? "any")}
+        >
+          <SelectTrigger size="sm" className="h-8" aria-label="Review state">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {(Object.keys(REVIEW_FILTER_LABELS) as MyWorkReview[]).map(
+              (key) => (
+                <SelectItem key={key} value={key}>
+                  {REVIEW_FILTER_LABELS[key]}
+                </SelectItem>
+              ),
+            )}
+          </SelectContent>
+        </Select>
         <Input
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
@@ -767,6 +817,48 @@ export function MyWorkScreen() {
         legs={fatal ? NO_LEGS : enabledLegs}
         bodyOffline={offline}
         sourcesFailed={!fatal && sources.isError}
+      />
+      <ExploreCloneDialog
+        target={
+          cloneItem && {
+            provider: cloneItem.provider,
+            cloneUrl: myWorkCloneUrl(cloneItem),
+            name: cloneItem.repoName,
+          }
+        }
+        onOpenChange={(open) => {
+          if (!open) setCloneItem(null);
+        }}
+        description={
+          cloneItem &&
+          `${cloneItem.repoFullName} isn't cloned on this computer. Clone it to read ${myWorkRef(cloneItem)}'s changes and comment on them here, or open it on ${providerLabel(cloneItem.provider)}.`
+        }
+        extraAction={
+          cloneItem && (
+            <Button
+              type="button"
+              variant="ghost"
+              className="mr-auto"
+              onClick={() => {
+                openOnWeb(cloneItem);
+                setCloneItem(null);
+              }}
+            >
+              {`Open on ${providerLabel(cloneItem.provider)}`}
+            </Button>
+          )
+        }
+        afterOpen={(root) => {
+          const request = cloneItem;
+          // Only while the clone is still the open repository: a newer
+          // navigation that superseded the switch keeps its own selection.
+          if (request === null || useUiStore.getState().repoPath !== root)
+            return;
+          useUiStore.getState().setRepoTab("pulls");
+          useUiStore
+            .getState()
+            .selectPr({ kind: "remote", id: String(request.number) });
+        }}
       />
       {/* A slow open's spoken wait, mounted empty for the same reason. Nothing
           visible: the row's spinner is the sighted cue, and focus stays put. */}
@@ -1119,7 +1211,10 @@ function MyWorkRow({
 }) {
   const Icon = item.isPullRequest ? GitPullRequestIcon : CircleDashedIcon;
   const typeLabel = item.isPullRequest ? requestLabel(item.provider) : "Issue";
-  const browserLabel = `Opens on ${item.host || providerLabel(item.provider)} — not a local repository`;
+  // A request with no clone here offers one (reviewing needs it); an issue is a link.
+  const browserLabel = item.isPullRequest
+    ? `Not cloned on this computer — offers to clone it, or to open it on ${item.host || providerLabel(item.provider)}`
+    : `Opens on ${item.host || providerLabel(item.provider)} — not a local repository`;
   return (
     <button
       type="button"
@@ -1174,15 +1269,15 @@ function MyWorkRow({
         </Badge>
       )}
       {/* Text beside the glyph: the mark never rests on colour or shape alone. */}
-      {item.approvedByMe && (
+      {item.reviewedByMe && (
         <span
           role="img"
-          aria-label={`You approved this ${typeLabel.toLowerCase()}`}
-          title={`You approved this ${typeLabel.toLowerCase()}`}
+          aria-label={`You ${REVIEW_DONE[item.provider].verb} this ${typeLabel.toLowerCase()}`}
+          title={`You ${REVIEW_DONE[item.provider].verb} this ${typeLabel.toLowerCase()}`}
           className="flex shrink-0 items-center gap-1 text-success"
         >
           <SealCheckIcon className="size-3" aria-hidden />
-          Approved
+          {REVIEW_DONE[item.provider].mark}
         </span>
       )}
       {/* The glyph is decorative, so the forge rides the row's ACCESSIBLE text,
