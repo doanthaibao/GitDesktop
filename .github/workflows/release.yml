@@ -16,13 +16,24 @@ on:
   push:
     tags:
       - "v*"
-  # A manual run rebuilds an existing tag: pick the tag under "Use workflow
-  # from" (the notes job refuses any other ref).
+  # A manual run rebuilds an existing tag with THIS branch's workflow: the
+  # sources are checked out at the tag, so a workflow fix reaches a tag that
+  # predates it without moving the tag.
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing version tag to build, e.g. v0.17.0"
+        required: true
+        type: string
 
 # Needed for tauri-action to create the release and upload assets.
 permissions:
   contents: write
+
+env:
+  # The tag being released: the pushed one, or a manual run's input. Read by
+  # shell steps as $RELEASE_TAG, never spliced into a script.
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   # Extract this tag's CHANGELOG.md section once, to use as the release body —
@@ -34,15 +45,18 @@ jobs:
     outputs:
       body: ${{ steps.extract.outputs.body }}
     steps:
-      # Every later step names the release after the ref, so a manual run
-      # started from a branch must stop before anything is built.
+      # A manual run's tag is free text, and every later step names the release
+      # and its checkout after it.
       - name: Require a version tag
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        shell: bash
         run: |
-          echo "::error::Run this workflow from a v* tag, not ${GITHUB_REF}."
-          exit 1
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Not a version tag: ${RELEASE_TAG}"
+            exit 1
+          fi
       - uses: actions/checkout@v7
         with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
           persist-credentials: false
       - name: Install Node
         uses: actions/setup-node@v7.1.0
@@ -54,7 +68,7 @@ jobs:
         run: |
           {
             echo 'body<<__NOTES_EOF__'
-            node scripts/changelog-extract.mjs "${{ github.ref_name }}"
+            node scripts/changelog-extract.mjs "$RELEASE_TAG"
             echo '__NOTES_EOF__'
           } >> "$GITHUB_OUTPUT"
 
@@ -73,15 +87,21 @@ jobs:
             args: ""
           # macOS: a universal binary (Intel + Apple Silicon), signed with a
           # Developer ID cert and notarized via the APPLE_* secrets below, or
-          # ad-hoc signed where the repository holds none.
+          # ad-hoc signed by its own step where the repository holds none.
           - platform: macos-26
             args: "--target universal-apple-darwin"
             rust-targets: "aarch64-apple-darwin,x86_64-apple-darwin"
     runs-on: ${{ matrix.platform }}
     timeout-minutes: 60
+    env:
+      # Whether this repository holds a Developer ID certificate. A step's `if`
+      # cannot read secrets, so the answer rides the job's env.
+      HAS_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE != '' }}
     steps:
+      # Validated by the notes job, which this job needs.
       - uses: actions/checkout@v7
         with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
           persist-credentials: false
 
       - name: Install pnpm
@@ -128,6 +148,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build, sign, and publish
+        if: runner.os != 'macOS' || env.HAS_APPLE_CERTIFICATE == 'true'
         uses: tauri-apps/tauri-action@v1.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -144,20 +165,42 @@ jobs:
           # Only set Apple secrets on macOS
           APPLE_CERTIFICATE: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE || '' }}
           APPLE_CERTIFICATE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
-          # "-" is an ad-hoc signature: without any, Apple Silicon refuses to
-          # launch the downloaded app as damaged.
-          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && (secrets.APPLE_SIGNING_IDENTITY || '-') || '' }}
+          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && secrets.APPLE_SIGNING_IDENTITY || '' }}
           APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_ID || '' }}
           APPLE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_PASSWORD || '' }}
           APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: "GitDesktop ${{ github.ref_name }}"
+          tagName: ${{ env.RELEASE_TAG }}
+          releaseName: "GitDesktop ${{ env.RELEASE_TAG }}"
           releaseBody: ${{ needs.notes.outputs.body }}
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
           # uploadUpdaterJson defaults to true → generates & attaches latest.json.
+          updaterJsonPreferNsis: true
+
+      # A repository with no Developer ID certificate. The APPLE_CERTIFICATE
+      # variables must be ABSENT here, not empty: with any signing identity set,
+      # the bundler imports a defined-but-empty certificate and fails. "-" is an
+      # ad-hoc signature, without which Apple Silicon refuses the downloaded app
+      # as damaged. Nothing is notarized.
+      - name: Build and publish (macOS, ad-hoc signed)
+        if: runner.os == 'macOS' && env.HAS_APPLE_CERTIFICATE != 'true'
+        uses: tauri-apps/tauri-action@v1.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          VITE_POSTHOG_KEY: ${{ secrets.VITE_POSTHOG_KEY }}
+          VITE_POSTHOG_HOST: https://eu.i.posthog.com
+          APPLE_SIGNING_IDENTITY: "-"
+        with:
+          tagName: ${{ env.RELEASE_TAG }}
+          releaseName: "GitDesktop ${{ env.RELEASE_TAG }}"
+          releaseBody: ${{ needs.notes.outputs.body }}
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}
           updaterJsonPreferNsis: true
 
       # Runs after the asset upload, but the release stays a draft until every
