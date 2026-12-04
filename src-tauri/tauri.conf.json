@@ -37,9 +37,9 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IENENkZCNUI4MjM1QzRDM0UKUldRK1RGd2p1TFZ2emJtU3BHcW44TFlhMUMrTVRVRE9iN3RheVJXWnd0R0xYV3JPSXBoajhSUjAK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdDQTUyNDAyMUEzODJENTMKUldSVExUZ2FBaVNsZk4zTjFEM3N0SjJOS0Yxdk56d2kwdzlIaURwbUk0aWFTbWxpeHA4SHJHRkwK",
       "endpoints": [
-        "https://github.com/theBGuy/GitDesktop/releases/latest/download/latest.json"
+        "https://github.com/doanthaibao/GitDesktop/releases/latest/download/latest.json"
       ],
       "requireSignedVersion": true,
       "windows": {

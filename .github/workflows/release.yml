@@ -16,6 +16,9 @@ on:
   push:
     tags:
       - "v*"
+  # A manual run rebuilds an existing tag: pick the tag under "Use workflow
+  # from" (the notes job refuses any other ref).
+  workflow_dispatch:
 
 # Needed for tauri-action to create the release and upload assets.
 permissions:
@@ -31,6 +34,13 @@ jobs:
     outputs:
       body: ${{ steps.extract.outputs.body }}
     steps:
+      # Every later step names the release after the ref, so a manual run
+      # started from a branch must stop before anything is built.
+      - name: Require a version tag
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          echo "::error::Run this workflow from a v* tag, not ${GITHUB_REF}."
+          exit 1
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -62,7 +72,8 @@ jobs:
           - platform: ubuntu-24.04
             args: ""
           # macOS: a universal binary (Intel + Apple Silicon), signed with a
-          # Developer ID cert and notarized via the APPLE_* secrets below.
+          # Developer ID cert and notarized via the APPLE_* secrets below, or
+          # ad-hoc signed where the repository holds none.
           - platform: macos-26
             args: "--target universal-apple-darwin"
             rust-targets: "aarch64-apple-darwin,x86_64-apple-darwin"
@@ -133,7 +144,9 @@ jobs:
           # Only set Apple secrets on macOS
           APPLE_CERTIFICATE: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE || '' }}
           APPLE_CERTIFICATE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
-          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && secrets.APPLE_SIGNING_IDENTITY || '' }}
+          # "-" is an ad-hoc signature: without any, Apple Silicon refuses to
+          # launch the downloaded app as damaged.
+          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && (secrets.APPLE_SIGNING_IDENTITY || '-') || '' }}
           APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_ID || '' }}
           APPLE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_PASSWORD || '' }}
           APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}

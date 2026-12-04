@@ -21,7 +21,8 @@ concurrency:
 
 jobs:
   bump-cask:
-    if: ${{ !github.event.release.prerelease }}
+    # The tap and its token are the upstream repository's: a fork has neither.
+    if: ${{ !github.event.release.prerelease && github.repository == 'theBGuy/GitDesktop' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
