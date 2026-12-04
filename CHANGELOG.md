@@ -12,6 +12,328 @@ under `changelog.d/` (see its README); those are assembled here at release time 
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-04
+
+### Added
+
+- **GitLab: see and filter the merge requests you approved.** Open merge requests
+  you approved carry an **Approved by you** mark in the list. The filter funnel
+  adds **Approved by me**, applied across the whole project, and **Not approved
+  by me**, which hides your approvals from the merge requests already loaded.
+  Both are in the command palette too.
+- **My work shows and filters by your review.** A GitHub pull request you
+  reviewed carries a **Reviewed** mark and a GitLab merge request you approved
+  an **Approved** mark, and a **Review state** menu narrows the inbox to
+  **Reviewed or approved by me** or **Not reviewed by me yet**.
+- **Review only what changed since an earlier point of a pull request.** The
+  Files tab's **Showing** menu narrows the diff to the changes after a stored
+  merge request **version** on GitLab (one per push, force-pushes included) or
+  after an earlier commit on GitHub. The comparison is read-only; **Show all
+  changes** returns to the full diff and its comments.
+- **Hide whitespace in pull request diffs.** A pull request's Files tab, and a
+  commit opened from its Commits tab, follow the **Hide whitespace changes**
+  setting on GitHub, GitLab and Bitbucket, GitHub fork pull requests included.
+- **Image previews in pull requests.** A changed image on a pull request's Files
+  tab, or in a commit opened from its Commits tab, shows its before and after
+  side by side, with each side's dimensions and file size, and a changed SVG
+  shows its rendered preview above its text diff. On GitHub, fork pull requests
+  get them too.
+- **Mark pull request files as viewed.** Tick a file in the Files tab, or press
+  **V** on its row, and the tab counts your progress. Marks are kept on your
+  machine per pull request on GitHub, GitLab and Bitbucket, and a file whose
+  diff changes afterwards goes back to unviewed.
+- **Rename a branch on its remote too.** The Rename branch dialog offers
+  **Also rename on _remote_** for a branch that tracks a branch of the same
+  name: GitDesktop pushes the new name, then deletes the old one only if it
+  hasn't moved since the dialog checked it. Before you confirm, it lists the
+  open pull or merge requests that use the old name (in the repository and,
+  for a fork, in its parent) and asks for a deliberate **Rename anyway** when
+  there are any, or when it couldn't check one of those repositories. The
+  branch's row shows the rename while it runs, and a result that stops
+  partway says what is where. Works with GitHub, GitLab, Bitbucket and plain
+  Git remotes.
+- **Choose the commit a submodule points at.** **Choose commit…** on a submodule's
+  row (or *Choose submodule commit…* in the command palette) lists a branch or
+  tag's history, with message search and paste-a-commit-id. **Check out and stage**
+  moves the submodule to the commit you pick and stages the new pointer together,
+  so pinning a dependency to a release or rolling one back takes one step. It checks
+  first whether the commit would overwrite local changes, leave commits behind, or
+  isn't fetched yet, warns when it isn't on a remote, and the checkout never
+  overwrites local changes.
+
+### Changed
+
+- With whitespace changes hidden, an expanded step's diff in an agent session says so
+  above the diff, with a **Show whitespace** button.
+- A branch's row in the branch menu shows when the sync bar is checking where
+  to publish it ("Preparing to push") and when another worktree of the
+  repository is pushing it ("Pushing from another worktree"), and holds the
+  row's push items with the reason until that finishes.
+- **My work offers to clone a pull request's repository.** Opening a pull or
+  merge request whose repository isn't cloned on this computer now offers to
+  clone it and lands on the request in the app, where its changes can be read
+  and commented on; **Open on** its host is in the same dialog and on the row's
+  menu. Issues from such repositories still open in the browser.
+- **Pull request diffs expand.** On a pull request's Files tab, and in a commit
+  opened from its Commits tab, show the lines above and below any change, with
+  the whole file highlighted, on GitHub, GitLab and Bitbucket. It works whether
+  or not the pull request's commits are in your clone, with nothing to check
+  out, and on GitHub that includes fork pull requests.
+- The Files tab shows the full diff of more large GitHub pull requests, up to
+  2 MB of diff text.
+- **Push** from the sync bar and the branch menu, **Publish branch** in the
+  sync bar, and the MCP server's push tools follow Git's push-remote
+  settings: a branch with `branch.<name>.pushRemote`, or a repository with
+  `remote.pushDefault`, pushes to that remote. The branch menu's Push item
+  names the destination, and when the setting names no usable remote it
+  reads a plain **Push**, which says why when pressed.
+- Refreshed the TLS library behind the app's own connections, such as
+  Bitbucket, Jira, AI providers and updates, to rustls 0.23.46 with its
+  latest security fixes. A custom AI endpoint or other server whose
+  certificate chain runs through one of a small set of now-distrusted
+  certificate authorities is refused.
+
+### Fixed
+
+- Switching between **Unified** and **Split** keeps your place in an agent session's
+  conversation and in the step diffs open in it, and in the **Diff** view of an AI
+  conflict resolution.
+- In a container session, a turn you send right after stopping the one before
+  now starts after the stopped turn's container cleanup has finished.
+- A follow-up to an agent turn that was stopped before its conversation started
+  now starts a new conversation, and the timeline says so (Codex in a container
+  starts one without the note).
+- After a restart, each agent session turn shows its own result, including a
+  turn you stopped just before sending the next one.
+- In an agent session with MCP servers, Stop is available the moment you send a
+  message, and Keep and Discard can't act on the session until that turn ends.
+- Stop now ends the running agent session, Plan or Research turn, including a
+  turn you sent right after stopping the one before.
+- On an archived pull request, a comment's **Delete** is disabled and says
+  why, as **Edit** is.
+- Binary file sizes in a diff are read again after you switch GitHub accounts.
+- When a branch delete stops because a checkout at that branch's commit moved
+  while it ran, the message says that the checkout moved and that the branch
+  wasn't deleted.
+- The **Rename branch** and **New branch** dialogs close when the app switches
+  to another repository while one is open, so a branch is always renamed or
+  created in the repository you opened the dialog in.
+- The branch menu orders branches by their latest commit correctly when those
+  commits were made in different time zones.
+- The branch menu fits short windows: it scrolls within the room the window
+  leaves it, so its last items stay in reach without the window's content
+  scrolling.
+- A Claude run that ends in an error without a reply now shows the short reason
+  Claude gives instead of a generic message.
+- Saving or cancelling a comment edit puts focus back on that comment's menu
+  or **Edit** button (on the comment itself when it shows neither, or on its
+  thread when closing the edit folds a resolved thread), and an edit that
+  fails to save stays open with your text and the cursor back in it.
+- A commit comment on a line the diff isn't drawing stays in the commit's comment
+  list, with a note naming each control that brings it inline, in order: **Raw** while
+  a Markdown file shows its **Preview**, **Show diff anyway** on a file shown as a
+  placeholder, and **Show full diff** past the shown part of a long diff. This works
+  in History and in a pull request's **Commits** tab.
+- When you resolve a conflict with AI, the proposal is called a match for your
+  side only when git could compare the two.
+- **Create pull request** on a branch renamed in this clone that still tracks
+  its old name on `origin`, when that name isn't `origin`'s default branch,
+  finds a pull request already open from the old name into the same base and
+  shows it. When there is none, and the old name isn't the base either, it
+  stops before pushing and says how to publish the branch under its own name.
+  In the branch menu, such a branch with no pull request of its own shows the
+  pull request chip of the name it tracks, and the menu item that opens it.
+- A comment you're writing on a diff line keeps its text when the pull request
+  is updated or the pane gets too narrow for split view. If the update changed
+  or moved that line or a line next to it, or left the file with no text
+  changes, the earlier version stays on screen until you close the comment.
+- Switching between **Unified** and **Split** right after scrolling keeps the
+  line you scrolled to at the top of a diff.
+- A reply or a pending review comment you're editing inside a diff keeps its
+  text: switching between unified and split view waits until you finish or
+  close it.
+- Your own review comments in a pull request's **Files** tab can be edited and deleted
+  from the comment's menu, as in the **Conversation** tab; Delete asks first.
+- When a file replaces a folder of the same name, its diff shows the file as added
+  instead of reading the folder's list of files as its old version.
+- **Force push** works in a fresh clone, where Git has no fetch history for
+  `--force-if-includes` to check: GitDesktop pushes under a lease pinned to
+  the remote tip from the clone's last fetch, still refuses when the remote
+  has moved past it, and the success notice says which protection it used.
+- On GitHub, pull requests from a fork show the right behind count and the
+  **Update branch** offer when the fork's branch is named like `repo-fix`,
+  `owner/patch` or `branch-1`, and Insights' **Fork activity** card compares
+  a fork whose default branch has such a name.
+- Binary files in GitHub Enterprise pull requests show their size change once
+  `gh auth login` has signed you in to that host.
+- On GitHub, a commit's line comment composer (in History and on a pull
+  request's Commits tab) keeps **Comment** disabled on a line below the end of
+  a file's diff, and says why: that line isn't part of the commit's diff.
+- On a GitHub pull request's Files tab, a comment range dragged across a gap
+  between two blocks of the diff (expanded or not) keeps your text in the
+  composer while **Add single comment** and **Start a review** (**Add to review**
+  once a review is in progress) stay disabled and say why: "Some lines in this
+  range aren't in the pull request's diff for this file." Narrow the range until
+  every line of it is in the diff, context lines included, and the comment can
+  post or join your review.
+- GitLab merge requests read `!12`, GitLab's own form, in the branch menu and
+  **Clean up branches**, the merge request list, My work, the merge dialog,
+  the Create and Compare views' buttons and messages, checking out a merge
+  request, promoting a local pull request, merge request references in an
+  issue's timeline, automation history and the **Run automations on this
+  merge request?** prompt.
+- GitLab merge requests whose pipeline is waiting on an external callback keep
+  offering auto-merge and keep their merge status current while it waits.
+- **Deleting a git hook** handles a copy that is a link: the link is removed
+  and a file it points to elsewhere stays, a link that points nowhere is
+  cleared along with the hook's other copy, and a delete that can't finish
+  says which file stayed and why.
+- **Git hooks** catch up with a hook that changes on disk while it's open the
+  next time GitDesktop reads it (when you select it, after you save, enable or
+  disable a hook, or when you switch back to the app): an unedited script shows
+  the new text, an edited one keeps your edit with a **Reload** option, and
+  **Save** waits until a newly selected hook's script has loaded. **Save**,
+  **Disable** and **Enable** stop with a notice when the terminal push guard was
+  added or removed since the list loaded, and a hook whose script can't be read
+  when you select it says why and offers **Retry**.
+- **Git hooks** never write through a link, so a script a hook links to
+  elsewhere stays as it is: **Enable** and **Disable** on a linked hook say
+  it is a link, and so does **Save** when the active hook is one.
+- A repository stored under a folder named `.husky`, or one whose name only
+  contains it, keeps its normal **Git hooks** and **terminal push guard**: husky
+  is recognized from a `.husky` folder inside the repository or in its hooks
+  path, and **Open .husky** opens that folder when it exists.
+- **Close as not planned** now closes a GitHub issue and records the
+  not-planned reason on it.
+- A branch marked **Keep local** stays unpushed when it is checked out under a
+  different letter case of its name, on file systems that treat the two
+  spellings as one branch.
+- Publishing a branch tells you when it turns out to be the head of a pull
+  request from a fork, with a link to that pull request, even when the check
+  finishes after you pressed Publish.
+- A branch renamed to the name of an earlier, deleted branch keeps exactly its
+  own upstream and Keep local mark, and a branch you create, or check out from
+  a remote branch, under that name starts without the old branch's upstream or
+  archived flag (a leftover Keep local mark still applies to it).
+- A local pull request's timeline shows when it was closed, whether you closed
+  it in the app or through the MCP server, or it closed because its branch was
+  deleted.
+- A comment you're writing on a Markdown diff stays open when you reach for
+  **Raw** or **Preview**: the switch waits until you finish or close it.
+- **MCP issue tools** (closing, reopening, commenting, editing, and setting
+  assignees, milestones or labels) refuse a pull request's number on GitHub.
+  `close_issue` and `reopen_issue` say when an issue was already closed or
+  open, and `close_issue` checks the close reason the same way on GitHub and
+  GitLab; its GitLab reply shows that GitLab keeps no close reason.
+- **Closing or reopening a GitLab issue** confirms the issue's new state, and
+  reports an error when GitLab keeps the issue as it was.
+- A push refused because its remote is a mirror, or because its destination
+  is reserved for agent sessions, hides a user name and password written
+  into that remote's address.
+- GitLab and Bitbucket pipeline filters list events by readable names such as
+  Merge request, Manual and Parent step, and find them by those names or by
+  their trigger codes. A pipeline's details name its trigger once, the empty
+  details pane reads "Select a pipeline", and while GitDesktop rechecks a
+  repository whose host it remembers, filter chips stay readable and the tab
+  keeps calling its runs pipelines.
+- A commit opened from a pull request's **Commits** tab fits the window: a long diff
+  scrolls to its last line, and the commit's comments sit below the diff, reachable by
+  scrolling on a short window. A long commit subject there and in History takes at
+  most two lines and scrolls, so the diff keeps its room.
+- A Bitbucket pull request's Conversation tab stays steady when its tasks
+  can't load: the Tasks section shows the error with Retry, and the rest of
+  the conversation stays in place.
+- A pull request's Files tab keeps to the comparison its header shows:
+  changing the base branch loads the new diff, and while GitDesktop checks
+  that the diff is that comparison, line comments, Submit review, Approve
+  and Request changes wait.
+- A pull request's Files tab shows the diff of its newest commits as soon as the
+  pull request updates after a push.
+- A pull request's file list waits for its own files before a click, an arrow
+  key or Enter picks one.
+- Refresh in the pull request list also updates the pull request you have open:
+  its details, review threads and diff.
+- A pull request that turns a binary file, an image included, into a symbolic
+  link shows both sides: the binary file, with its size on GitHub and
+  Bitbucket, and the link's text, with comments on the link's line in place.
+- While **Publish repository…** pushes a branch, renaming, deleting and
+  archiving that branch are held, with the reason shown.
+- **Publish branch** in the sync bar reads the branch again when you press
+  it: when the branch has started tracking an existing branch since the bar
+  last read it (set from a terminal or by an agent), nothing is published and
+  a notice says so.
+- Publishing a branch leaves alone a branch of the same name that this clone
+  hasn't fetched: when the remote has one at another commit, the publish
+  stops and says so.
+- The **terminal push guard**'s paste-in check explains how to use it with
+  lefthook, which passes the pushed refs to one pre-push command or script
+  that sets `use_stdin: true`.
+- The **terminal push guard** recognizes a pre-push hook that links to a file
+  carrying the guard, in the clone's own hooks folder or a custom one: the
+  dialog says so, leaves the link and the file it points to alone, and
+  **Remove hook** doesn't report a removal while the link is still there.
+- When a branch's `branch.<name>.remote` setting names a remote the repository
+  doesn't have, and no push remote is set, pushing the branch without choosing
+  a remote stops with `unknown remote: <name>` and leaves the setting as you
+  made it.
+- A plain or force push started from the sync bar is refused when the checkout
+  has moved off the branch it was pressed on before the push starts (a switch
+  in a terminal, or by an agent): nothing is pushed and a notice says so;
+  **Publish branch**, once you confirm its prompt, still publishes the branch
+  the prompt named. A force push also stops when the branch's tip is no longer
+  the one its confirm dialog opened on. In a repository whose `push.default`
+  is `matching`, or whose remote has push refspecs of its own, a force push
+  from the sync bar is refused with the reason, since it could rewrite other
+  branches too.
+- **Delete on _remote_…** in the branch menu's **Remote** section removes the
+  branch only at the commit the app had read for it when the confirmation
+  opened: a branch that changed on the remote since stays there, and the
+  message says to fetch and check it first. It's refused, with nothing
+  removed, when the remote has more than one push address, or a push address
+  GitDesktop can't match to the repository it fetches from. It's also
+  refused when GitDesktop can't confirm from the clone's fetch settings that
+  the listed branch came from the remote's branch of the same name.
+- Renaming a branch to a different letter case of its own name (`topic` to
+  `Topic`, or the last part of a name with slashes) works on Windows and
+  macOS, where the file system treats the two spellings as one name.
+- Stopping "Turn into a Plan" on a Claude research run now shows "Stopping…" until
+  Plan receives the full report. Send stays held, keeping your follow-up, until the
+  handoff is done, and dismissing the run stops the handoff too.
+- **Reset to upstream** now moves the branch only to the upstream commit you confirmed.
+  If a fetch moves the upstream before the branch moves, nothing is reset; if
+  a worktree or rebase turns out to be using the branch at its old tip once it moves, the
+  reset moves the branch back, or leaves it reset and names what is using it.
+- An agent session's conversation stays scrolled to the newest message while the
+  agent works, including when it adds a step.
+- **Show full diff** waits while you're writing a comment in that diff and
+  says why, so the text you've typed stays.
+- Staging or unstaging a hunk keeps a dark-themed diff dark while it
+  redraws.
+- A submodule whose folder name contains a parenthesis shows its real path
+  in the Submodules manager, and Update and Remove act on it.
+- **Update all to latest** leaves alone the submodules Git treats as inactive,
+  along with the submodules nested inside them, as Git's own update does.
+- Updating a submodule from its remote changes only that submodule and the
+  ones nested inside it, even if its folder was emptied outside the app.
+- The Submodules manager shows each submodule's current state every time it
+  opens, including one you set up or repaired outside the app.
+- The Submodules manager reports a failed read of the repository's submodules
+  with the reason and a **Retry**.
+- The Submodules manager lists every submodule even when git can't read one of
+  them, marks that one **Unreadable** with git's reason, and can remove it.
+- On Linux and macOS, a branch checked out in another worktree whose folder name
+  differs from the current one's only in letter case counts as checked out
+  there: deleting or resetting it is refused naming a worktree that has it
+  checked out, and an update that moves it runs in such a worktree.
+- Branch safety checks read a worktree whose folder name contains a line break
+  correctly (Linux and macOS, Git 2.36 or newer): a refusal to delete or reset
+  its branch names the right worktree, an update that moves that branch runs in
+  a worktree that has it checked out, and a folder name built to look like
+  another worktree's entry can't hide the branch. With Git 2.36 or newer, the
+  worktree manager lists such a worktree under its full folder name.
+- The worktree manager shows a lock reason containing quotes, backslashes, tabs
+  or line breaks without escape characters (Git 2.36 or newer).
+
 ## [0.16.0] - 2026-11-22
 
 ### Added
@@ -6477,7 +6799,8 @@ built on Tauri 2; every GitHub feature runs through the GitHub CLI (`gh`).
 - Diff-renderer exceptions are caught by an error boundary instead of taking
   down the whole app.
 
-[Unreleased]: https://github.com/theBGuy/GitDesktop/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/theBGuy/GitDesktop/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/theBGuy/GitDesktop/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/theBGuy/GitDesktop/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/theBGuy/GitDesktop/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/theBGuy/GitDesktop/compare/v0.13.8...v0.14.0
