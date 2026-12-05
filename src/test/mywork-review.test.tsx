@@ -85,12 +85,14 @@ const item = (
   number: number,
   isPullRequest: boolean,
   reviewedByMe = false,
+  createdByMe = false,
 ): MyWorkItem => ({
   number,
   title: `${isPullRequest ? "request" : "issue"} ${number}`,
   isPullRequest,
   isDraft: false,
   reviewedByMe,
+  createdByMe,
   repoFullName: "grp/sub/app",
   repoOwner: "sub",
   repoName: "app",
@@ -103,6 +105,7 @@ const item = (
 const APPROVED = item(3, true, true);
 const WAITING = item(2, true);
 const ISSUE = item(1, false);
+const MINE = item(4, true, false, true);
 
 function renderScreen() {
   render(
@@ -144,6 +147,21 @@ describe("filterMyWork's review axis", () => {
     expect(filterMyWork(all, "issues", "", "todo")).toEqual([]);
     expect(filterMyWork(all, "prs", "!2", "todo")).toEqual([WAITING]);
     expect(filterMyWork(all, "prs", "!2", "done")).toEqual([]);
+  });
+
+  it("keeps only the viewer's requests under mine, the rest under others", () => {
+    const all = [MINE, WAITING, ISSUE];
+    expect(filterMyWork(all, "all", "", "any", "mine")).toEqual([MINE]);
+    expect(filterMyWork(all, "all", "", "any", "others")).toEqual([WAITING]);
+    // The default axis picks nothing: the filter is opt-in, like the review one.
+    expect(filterMyWork(all, "all", "")).toEqual(all);
+  });
+
+  it("the author axis is a request's too, and composes with the review axis", () => {
+    const all = [MINE, WAITING, ISSUE];
+    expect(filterMyWork(all, "issues", "", "any", "mine")).toEqual([]);
+    expect(filterMyWork(all, "all", "", "done", "mine")).toEqual([]);
+    expect(filterMyWork(all, "all", "", "todo", "mine")).toEqual([MINE]);
   });
 
   it("builds the clone URL from the row's origin and full project path", () => {
@@ -213,6 +231,30 @@ describe("My work: review filter and reviewing a request with no clone", () => {
     await user.click(
       await screen.findByRole("option", { name: "Any review state" }),
     );
+    await waitFor(() => expect(shown()).toHaveLength(3));
+  });
+
+  it("narrows the list from the Author menu", async () => {
+    data.items = [MINE, WAITING, ISSUE];
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    renderScreen();
+    const menu = screen.getByRole("combobox", { name: "Author" });
+    expect(menu).toHaveTextContent("Any author");
+
+    await user.click(menu);
+    await user.click(
+      await screen.findByRole("option", { name: "Created by me" }),
+    );
+    await waitFor(() => expect(shown()).toEqual([MINE.url]));
+
+    await user.click(menu);
+    await user.click(
+      await screen.findByRole("option", { name: "Created by others" }),
+    );
+    await waitFor(() => expect(shown()).toEqual([WAITING.url]));
+
+    await user.click(menu);
+    await user.click(await screen.findByRole("option", { name: "Any author" }));
     await waitFor(() => expect(shown()).toHaveLength(3));
   });
 

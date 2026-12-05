@@ -756,6 +756,9 @@ fn my_work_item_from_value(raw: &serde_json::Value) -> Option<MyWorkItem> {
             .filter(|l| !l.is_empty())
             .map(str::to_string),
         reviewed_by_me: false,
+        // Marked at the fold, against the viewer's account uuid — the only
+        // identity present on every user object (the comment on `BbUser`).
+        created_by_me: false,
     })
 }
 
@@ -843,7 +846,7 @@ pub async fn bitbucket_my_work(repo_paths: Vec<String>) -> AppResult<MyWorkPage>
         pages.extend(fetched);
     }
 
-    my_work_column(pages)
+    my_work_column(pages, &uuid)
 }
 
 /// Fold the per-repo pages into the column's one answer. Pure, so the branches
@@ -853,7 +856,10 @@ pub async fn bitbucket_my_work(repo_paths: Vec<String>) -> AppResult<MyWorkPage>
 /// the loss: without the `truncated` mark, one 404 beside one empty-but-healthy
 /// repo would render as a confident "nothing involves you". Mirrors the GitLab
 /// arm's host fold — same meaning, one rung down (repo rather than host).
-fn my_work_column(pages: Vec<AppResult<BbPage<serde_json::Value>>>) -> AppResult<MyWorkPage> {
+fn my_work_column(
+    pages: Vec<AppResult<BbPage<serde_json::Value>>>,
+    viewer_uuid: &str,
+) -> AppResult<MyWorkPage> {
     let mut legs: Vec<MyWorkLeg> = Vec::new();
     let mut any_ok = false;
     let mut last_err: Option<AppError> = None;
@@ -865,7 +871,16 @@ fn my_work_column(pages: Vec<AppResult<BbPage<serde_json::Value>>>) -> AppResult
                     items: page
                         .values
                         .iter()
-                        .filter_map(my_work_item_from_value)
+                        .filter_map(|v| {
+                            let mut item = my_work_item_from_value(v)?;
+                            // Uuids are braced lowercase strings with no case
+                            // folding anywhere in the API, so equality is exact.
+                            item.created_by_me = v
+                                .pointer("/author/uuid")
+                                .and_then(serde_json::Value::as_str)
+                                .is_some_and(|author| author == viewer_uuid);
+                            Some(item)
+                        })
                         .collect(),
                     // One page only, so a `next` is this repo's own truncation.
                     capped: page.next.is_some(),
@@ -7270,10 +7285,13 @@ mod my_work_tests {
     /// as a confident "nothing involves you" about a repo it never managed to ask.
     #[test]
     fn a_failed_repo_cannot_leave_an_empty_page_claiming_to_be_complete() {
-        let page = my_work_column(vec![
-            Ok(repo_page(0, 0, false)),
-            Err(AppError::Bitbucket("404 repository not found".into())),
-        ])
+        let page = my_work_column(
+            vec![
+                Ok(repo_page(0, 0, false)),
+                Err(AppError::Bitbucket("404 repository not found".into())),
+            ],
+            "{bbbb-uuid}",
+        )
         .expect("one healthy repo still answers");
         assert!(page.items.is_empty());
         assert!(
@@ -7286,20 +7304,26 @@ mod my_work_tests {
     /// loss is now visible.
     #[test]
     fn a_failed_repo_keeps_the_others_and_marks_the_page_truncated() {
-        let page = my_work_column(vec![
-            Ok(repo_page(1, 2, false)),
-            Err(AppError::Bitbucket("boom".into())),
-            Ok(repo_page(10, 1, false)),
-        ])
+        let page = my_work_column(
+            vec![
+                Ok(repo_page(1, 2, false)),
+                Err(AppError::Bitbucket("boom".into())),
+                Ok(repo_page(10, 1, false)),
+            ],
+            "{bbbb-uuid}",
+        )
         .expect("healthy repos still answer");
         assert_eq!(page.items.len(), 3, "one repo failing never sinks the rest");
         assert!(page.truncated);
 
         // Order-independent: the failure arriving first changes nothing.
-        let page = my_work_column(vec![
-            Err(AppError::Bitbucket("boom".into())),
-            Ok(repo_page(1, 2, false)),
-        ])
+        let page = my_work_column(
+            vec![
+                Err(AppError::Bitbucket("boom".into())),
+                Ok(repo_page(1, 2, false)),
+            ],
+            "{bbbb-uuid}",
+        )
         .expect("healthy repo still answers");
         assert_eq!(page.items.len(), 2);
         assert!(page.truncated);
@@ -7309,16 +7333,17 @@ mod my_work_tests {
     /// a repo at its own `next` cap still reports truncation on its own.
     #[test]
     fn all_repos_healthy_leaves_the_page_untruncated() {
-        let clean = my_work_column(vec![
-            Ok(repo_page(1, 2, false)),
-            Ok(repo_page(10, 1, false)),
-        ])
+        let clean = my_work_column(
+            vec![Ok(repo_page(1, 2, false)), Ok(repo_page(10, 1, false))],
+            "{bbbb-uuid}",
+        )
         .expect("healthy");
         assert_eq!(clean.items.len(), 3);
         assert!(!clean.truncated, "nothing was lost and nothing was capped");
 
         // A `next` on any repo is that repo's own cap — unchanged by this fold.
-        let capped = my_work_column(vec![Ok(repo_page(1, 2, true))]).expect("healthy");
+        let capped =
+            my_work_column(vec![Ok(repo_page(1, 2, true))], "{bbbb-uuid}").expect("healthy");
         assert!(capped.truncated);
     }
 
@@ -7326,14 +7351,46 @@ mod my_work_tests {
     /// the best-effort contract's other half, deliberately untouched.
     #[test]
     fn every_repo_failing_is_still_an_error() {
-        let all_failed = my_work_column(vec![
-            Err(AppError::Bitbucket("first".into())),
-            Err(AppError::Bitbucket("second".into())),
-        ]);
+        let all_failed = my_work_column(
+            vec![
+                Err(AppError::Bitbucket("first".into())),
+                Err(AppError::Bitbucket("second".into())),
+            ],
+            "{bbbb-uuid}",
+        );
         assert!(
             matches!(all_failed, Err(AppError::Bitbucket(ref m)) if m == "second"),
             "no repo answered → surface the failure, got {all_failed:?}",
         );
+    }
+
+    /// Authorship compares the account uuid, not the display nickname — the
+    /// uuid is the only identity present on every user object, so a viewer with
+    /// a privacy-hidden username still gets their rows marked.
+    #[test]
+    fn authored_rows_compare_the_author_uuid() {
+        let mut page = repo_page(1, 1, false);
+        page.values[0]["author"] = json!({
+            "uuid": "{aaaa-viewer}",
+            "nickname": "Viewer Name",
+        });
+        let mine = my_work_column(vec![Ok(page)], "{aaaa-viewer}").expect("healthy");
+        assert!(mine.items[0].created_by_me, "the uuid match marks the row");
+
+        let mut page = repo_page(1, 1, false);
+        page.values[0]["author"] = json!({
+            "uuid": "{someone-else}",
+            "nickname": "Viewer Name",
+        });
+        let theirs = my_work_column(vec![Ok(page)], "{aaaa-viewer}").expect("healthy");
+        assert!(
+            !theirs.items[0].created_by_me,
+            "a shared display nickname never marks another user's row"
+        );
+
+        // No author object at all → unmarked, never a blank-vs-blank match.
+        let bare = my_work_column(vec![Ok(repo_page(1, 1, false))], "").expect("healthy");
+        assert!(!bare.items[0].created_by_me);
     }
 
     /// The one filter that still answers: the account-scoped
@@ -8149,7 +8206,7 @@ mod tests {
             format!("Couldn't read the pipeline settings from Bitbucket.\ncould not parse Bitbucket pipelines config: {detail}"),
         );
         assert_eq!(
-            my_work_column(vec![]).err().unwrap().to_string(),
+            my_work_column(vec![], "{bbbb-uuid}").err().unwrap().to_string(),
             "Couldn't read your pull requests from Bitbucket.\ncould not read your Bitbucket pull requests",
         );
     }

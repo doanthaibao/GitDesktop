@@ -117,6 +117,9 @@ export interface MyWorkItem {
    *  submitted review on GitHub, an approval on GitLab. False on Bitbucket
    *  (never asked) and for issues. */
   reviewedByMe: boolean;
+  /** The viewer authored this item, by the forge's own identity. False wherever
+   *  the identity read failed open — a missing mark is the safe direction. */
+  createdByMe: boolean;
   /** Which forge the row came from. The rows of several providers merge into one
    *  list, so the item carries its own provider rather than inheriting the
    *  screen's — it drives the row glyph and the per-row open/link copy. */

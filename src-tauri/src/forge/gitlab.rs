@@ -375,6 +375,8 @@ fn my_work_item_from_value(raw: &serde_json::Value, is_pull_request: bool) -> Op
             .map(str::to_string),
         // Marked afterwards, from the approved-by-me read ([`mark_approved`]).
         reviewed_by_me: false,
+        // Marked afterwards, against the host's username ([`mark_authored`]).
+        created_by_me: false,
     })
 }
 
@@ -440,6 +442,21 @@ fn approved_urls_from(body: &str) -> std::collections::HashSet<String> {
 fn mark_approved(legs: &mut [MyWorkLeg], approved: &std::collections::HashSet<String>) {
     for item in legs.iter_mut().flat_map(|leg| leg.items.iter_mut()) {
         item.reviewed_by_me = item.is_pull_request && approved.contains(&item.url);
+    }
+}
+
+/// Flag every row the host's signed-in user authored. GitLab usernames are
+/// case-insensitive ASCII, so the compare is too; a blank one marks NOTHING
+/// rather than matching items with no author at all.
+fn mark_authored(legs: &mut [MyWorkLeg], username: &str) {
+    if username.is_empty() {
+        return;
+    }
+    for item in legs.iter_mut().flat_map(|leg| leg.items.iter_mut()) {
+        item.created_by_me = item
+            .author_login
+            .as_deref()
+            .is_some_and(|author| author.eq_ignore_ascii_case(username));
     }
 }
 
@@ -510,6 +527,7 @@ async fn my_work_for_host(hostname: &str) -> AppResult<Vec<MyWorkLeg>> {
     );
     let mut legs: Vec<MyWorkLeg> = fetched.into_iter().collect::<AppResult<_>>()?;
     mark_approved(&mut legs, &approved);
+    mark_authored(&mut legs, &user.username);
     Ok(legs)
 }
 
@@ -15108,7 +15126,7 @@ pub async fn fork_activity(repo_path: &str) -> AppResult<ForgeForkActivity> {
 #[cfg(test)]
 mod my_work_tests {
     use super::{
-        approved_urls_from, mark_approved, my_work_column, my_work_hostname,
+        approved_urls_from, mark_approved, mark_authored, my_work_column, my_work_hostname,
         my_work_item_from_value, my_work_project_from_web_url, reviewer_filter,
     };
     use crate::error::AppError;
@@ -15168,6 +15186,42 @@ mod my_work_tests {
         assert!(approved_urls_from("[]").is_empty());
     }
 
+    #[test]
+    fn the_host_username_marks_authored_rows_case_insensitively() {
+        let with_author = |n: u64, username: Option<&str>| {
+            let author = match username {
+                Some(u) => json!({"username": u}),
+                None => json!(null),
+            };
+            my_work_item_from_value(
+                &json!({"iid": n, "title": "t",
+                    "web_url": format!("https://gitlab.com/g/p/-/merge_requests/{n}"),
+                    "author": author}),
+                true,
+            )
+            .expect("an addressable merge request")
+        };
+        let mut legs = vec![MyWorkLeg {
+            items: vec![
+                with_author(10, Some("Octo-Cat")),
+                with_author(11, Some("someone-else")),
+                with_author(12, None),
+            ],
+            capped: false,
+        }];
+        mark_authored(&mut legs, "octo-cat");
+        let flags: Vec<bool> = legs[0].items.iter().map(|i| i.created_by_me).collect();
+        // Case differs and still matches; an authorless row never does.
+        assert_eq!(flags, [true, false, false]);
+        // A blank username marks nothing, authorless rows included.
+        let mut fresh = vec![MyWorkLeg {
+            items: vec![with_author(10, Some("octo-cat")), with_author(12, None)],
+            capped: false,
+        }];
+        mark_authored(&mut fresh, "");
+        assert!(fresh[0].items.iter().all(|i| !i.created_by_me));
+    }
+
     /// One host's legs, carrying a single item so the merge has something to fold.
     fn host_legs(url: &str) -> Vec<MyWorkLeg> {
         vec![MyWorkLeg {
@@ -15185,6 +15239,7 @@ mod my_work_tests {
                 updated_at: "2026-09-05T00:00:00.000Z".into(),
                 reviewed_by_me: false,
                 author_login: None,
+                created_by_me: false,
             }],
             capped: false,
         }]

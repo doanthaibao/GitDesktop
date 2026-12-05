@@ -63,6 +63,12 @@ pub struct MyWorkItem {
     /// (`approved_by_usernames[]`). False on Bitbucket, which is not asked, and
     /// for every issue.
     pub reviewed_by_me: bool,
+    /// The viewer authored this item, by the forge's own identity: the login on
+    /// GitHub, the username on GitLab, the account uuid on Bitbucket (all three
+    /// case-insensitive or exact by that platform's own uniqueness rule). False
+    /// wherever the identity read failed open — the missing-mark direction is
+    /// the safe one, same as `reviewed_by_me`.
+    pub created_by_me: bool,
 }
 
 /// One page of the inbox, and whether anything was left off it.
@@ -204,6 +210,7 @@ mod tests {
             updated_at: updated.into(),
             author_login: Some("someone".into()),
             reviewed_by_me: false,
+            created_by_me: false,
         }
     }
 
@@ -236,6 +243,7 @@ mod tests {
             keys,
             [
                 "authorLogin",
+                "createdByMe",
                 "host",
                 "isDraft",
                 "isPullRequest",

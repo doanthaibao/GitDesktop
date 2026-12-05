@@ -70,6 +70,7 @@ const item = (
   isPullRequest,
   isDraft: false,
   reviewedByMe: false,
+  createdByMe: false,
   repoFullName: "acme/app",
   repoOwner: "acme",
   repoName: "app",

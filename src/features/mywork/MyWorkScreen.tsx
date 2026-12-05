@@ -90,6 +90,7 @@ import { cn } from "@/lib/utils";
 import {
   filterMyWork,
   MY_WORK_LISTBOX_ID,
+  type MyWorkAuthor,
   type MyWorkReview,
   type MyWorkTab,
   mergeMyWorkPages,
@@ -122,6 +123,13 @@ const REVIEW_FILTER_LABELS: Record<MyWorkReview, string> = {
   any: "Any review state",
   done: "Reviewed or approved by me",
   todo: "Not reviewed by me yet",
+};
+
+/** The author filter's options, in menu order. */
+const AUTHOR_FILTER_LABELS: Record<MyWorkAuthor, string> = {
+  any: "Any author",
+  mine: "Created by me",
+  others: "Created by others",
 };
 
 // Per-provider copy as Records rather than ternary chains, so adding a forge is
@@ -352,6 +360,7 @@ export function MyWorkScreen() {
   const [tab, setTab] = useState<MyWorkTab>("all");
   const [filter, setFilter] = useState("");
   const [review, setReview] = useState<MyWorkReview>("any");
+  const [author, setAuthor] = useState<MyWorkAuthor>("any");
   // The request whose repository isn't cloned here, offered a clone to review it.
   const [cloneItem, setCloneItem] = useState<MyWorkItem | null>(null);
   // The active row is tracked by URL (unique per item) rather than by index, so
@@ -414,7 +423,7 @@ export function MyWorkScreen() {
 
   const items = page.items;
   const prCount = items.filter((i) => i.isPullRequest).length;
-  const visible = filterMyWork(items, tab, filter, review);
+  const visible = filterMyWork(items, tab, filter, review, author);
 
   const anySettled = enabledLegs.some(settled);
   const allSettled = enabledLegs.every(settled);
@@ -762,6 +771,24 @@ export function MyWorkScreen() {
               (key) => (
                 <SelectItem key={key} value={key}>
                   {REVIEW_FILTER_LABELS[key]}
+                </SelectItem>
+              ),
+            )}
+          </SelectContent>
+        </Select>
+        <Select
+          items={AUTHOR_FILTER_LABELS}
+          value={author}
+          onValueChange={(value) => setAuthor((value as MyWorkAuthor) ?? "any")}
+        >
+          <SelectTrigger size="sm" className="h-8" aria-label="Author">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {(Object.keys(AUTHOR_FILTER_LABELS) as MyWorkAuthor[]).map(
+              (key) => (
+                <SelectItem key={key} value={key}>
+                  {AUTHOR_FILTER_LABELS[key]}
                 </SelectItem>
               ),
             )}

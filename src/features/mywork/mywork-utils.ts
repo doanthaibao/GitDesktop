@@ -8,6 +8,10 @@ export type MyWorkTab = "all" | "prs" | "issues";
  *  approved, or only the requests still waiting on them. */
 export type MyWorkReview = "any" | "done" | "todo";
 
+/** The author filter: every item, only the requests the viewer created, or only
+ *  the ones created by someone else. */
+export type MyWorkAuthor = "any" | "mine" | "others";
+
 export const MY_WORK_LISTBOX_ID = "my-work-listbox";
 
 /** Stable DOM id per row, so the filter input's aria-activedescendant can point
@@ -69,6 +73,7 @@ export function filterMyWork(
   tab: MyWorkTab,
   query: string,
   review: MyWorkReview = "any",
+  author: MyWorkAuthor = "any",
 ): MyWorkItem[] {
   const q = query.trim().toLowerCase();
   return items.filter((item) => {
@@ -76,6 +81,12 @@ export function filterMyWork(
     if (review !== "any") {
       if (!item.isPullRequest) return false;
       if (item.reviewedByMe !== (review === "done")) return false;
+    }
+    // Authorship the user asked about is a request's here too: the filter was
+    // added for "MR/PR created by me", so either pick leaves the issues out.
+    if (author !== "any") {
+      if (!item.isPullRequest) return false;
+      if (item.createdByMe !== (author === "mine")) return false;
     }
     if (tab === "prs" && !item.isPullRequest) return false;
     if (tab === "issues" && item.isPullRequest) return false;

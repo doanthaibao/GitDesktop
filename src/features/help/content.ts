@@ -339,7 +339,10 @@ filter that finds nothing is when a missing item matters most.
 Three tabs pick the slice: **All**, **Pull requests**, and **Issues**. The **Review
 state** menu beside them keeps **Reviewed or approved by me** (the rows carrying the
 mark above) or **Not reviewed by me yet** (every other pull or merge request, your own
-included); either choice leaves the issues out. The **filter
+included); either choice leaves the issues out. The **Author** menu beside it keeps
+**Created by me** or **Created by others** — authorship comes from each forge's own
+account identity, and either choice is about pull and merge requests, so it leaves
+the issues out too. The **filter
 box** next to it matches on **title**, **repository**, or **number** (\`#123\`,
 \`!123\` for a GitLab merge request, or just the digits) as you type, filtering
 what's already loaded rather than searching again.

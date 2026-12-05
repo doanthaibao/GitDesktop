@@ -59,6 +59,7 @@ const item = (
   isPullRequest,
   isDraft: false,
   reviewedByMe: false,
+  createdByMe: false,
   repoFullName: "o/r",
   repoOwner: "o",
   repoName: "r",

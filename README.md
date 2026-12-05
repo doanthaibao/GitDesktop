@@ -1092,7 +1092,8 @@ reviewed says **Reviewed** and a GitLab merge request you approved says
 **Approved**, each forge loads on its own,
 and a forge you haven't connected simply doesn't appear. Narrow it with
 the **All / Pull requests / Issues** tabs, a **review state** menu (any,
-**Reviewed or approved by me**, or **Not reviewed by me yet**) and a filter
+**Reviewed or approved by me**, or **Not reviewed by me yet**), an **author**
+menu (any, **Created by me**, or **Created by others**) and a filter
 box that takes arrow keys and Enter, then press Enter on a row: an item
 from a repository you've added to GitDesktop usually opens right in the
 app. The ↗ marks the rows whose repository GitDesktop has no clone of: an

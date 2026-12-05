@@ -119,6 +119,7 @@ const item = (
   isPullRequest,
   isDraft: false,
   reviewedByMe: false,
+  createdByMe: false,
   repoFullName: `acme/${repoName}`,
   repoOwner: "acme",
   repoName,

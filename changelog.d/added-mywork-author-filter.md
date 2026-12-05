@@ -1,0 +1,1 @@
+- My work gained an **author filter** beside the review-state one: **Created by me** or **Created by others** narrows the inbox's pull and merge requests by whether you authored them, using each forge's own account identity (your login on GitHub, your username on each GitLab host, your account id on Bitbucket).

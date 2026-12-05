@@ -167,6 +167,22 @@ fn mark_reviewed(legs: &mut [MyWorkLeg], reviewed: &HashSet<String>) {
     }
 }
 
+/// Flag every row the viewer authored. GitHub logins are case-insensitive, so the
+/// compare is too — a row's author and the `/user` answer both carry the canonical
+/// spelling, but nothing in the wire contract promises the cases agree. A blank
+/// login marks NOTHING rather than matching items with no author at all.
+fn mark_authored(legs: &mut [MyWorkLeg], viewer_login: &str) {
+    if viewer_login.is_empty() {
+        return;
+    }
+    for item in legs.iter_mut().flat_map(|leg| leg.items.iter_mut()) {
+        item.created_by_me = item
+            .author_login
+            .as_deref()
+            .is_some_and(|author| author.eq_ignore_ascii_case(viewer_login));
+    }
+}
+
 /// Narrow one intake hit to a wire item, or `None` when it can't address
 /// anything: a hit without number, title, url, or a splittable `owner/name` has
 /// no usable link, so it is dropped rather than rendered broken.
@@ -208,6 +224,8 @@ fn item_from_intake(raw: GhSearchItem, default_is_pull_request: bool) -> Option<
         author_login: raw.author.and_then(|a| a.login).filter(|l| !l.is_empty()),
         // Marked afterwards, from the reviewed-by read ([`mark_reviewed`]).
         reviewed_by_me: false,
+        // Marked afterwards, against the viewer's login ([`mark_authored`]).
+        created_by_me: false,
     })
 }
 
@@ -257,15 +275,21 @@ pub async fn my_work() -> AppResult<MyWorkPage> {
         Err(_) => HashSet::new(),
     };
     mark_reviewed(&mut legs, &reviewed);
+    // Same fail-open as the reviewed read: the mark decorates rows, so a failed
+    // identity lookup leaves them unmarked rather than costing the inbox.
+    let viewer = crate::github::pr_search::viewer_login_core(None, GH_NETWORK_TIMEOUT)
+        .await
+        .unwrap_or_default();
+    mark_authored(&mut legs, &viewer);
     Ok(merge_legs(legs, MY_WORK_LIMIT))
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        mark_reviewed, merge_legs, parse_my_work, reviewed_urls_from, MyWorkItem, MyWorkLeg,
-        MyWorkPage, INVOLVES_ISSUES_ARGS, INVOLVES_PRS_ARGS, MY_WORK_ISSUE_FIELDS, MY_WORK_LIMIT,
-        MY_WORK_PR_FIELDS, REVIEWED_BY_ARGS, REVIEW_REQUESTED_ARGS,
+        mark_authored, mark_reviewed, merge_legs, parse_my_work, reviewed_urls_from, MyWorkItem,
+        MyWorkLeg, MyWorkPage, INVOLVES_ISSUES_ARGS, INVOLVES_PRS_ARGS, MY_WORK_ISSUE_FIELDS,
+        MY_WORK_LIMIT, MY_WORK_PR_FIELDS, REVIEWED_BY_ARGS, REVIEW_REQUESTED_ARGS,
     };
     use serde_json::{json, Value};
 
@@ -317,6 +341,42 @@ mod tests {
         assert_eq!(marked, [512]);
         assert!(reviewed_urls_from(r#"{"message":"Bad credentials"}"#).is_empty());
         assert!(reviewed_urls_from("").is_empty());
+    }
+
+    #[test]
+    fn the_viewer_login_marks_authored_rows_case_insensitively() {
+        let mut legs = vec![
+            parse_my_work(GH_PR_FIXTURE, true).unwrap(),
+            parse_my_work(GH_FIXTURE, false).unwrap(),
+        ];
+        assert!(legs
+            .iter()
+            .all(|l| l.items.iter().all(|i| !i.created_by_me)));
+        // `octo-cat` authors fixture rows on both legs; dependabot's stay unmarked,
+        // and authored issues mark the same as authored pull requests.
+        mark_authored(&mut legs, "Octo-Cat");
+        let authored: Vec<(u64, bool)> = legs
+            .iter()
+            .flat_map(|l| l.items.iter())
+            .filter(|i| i.created_by_me)
+            .map(|i| (i.number, i.is_pull_request))
+            .collect();
+        assert!(authored.contains(&(512, true)));
+        assert!(authored.contains(&(309, false)));
+        assert!(legs
+            .iter()
+            .flat_map(|l| l.items.iter())
+            .all(|i| i.created_by_me == (i.author_login.as_deref() == Some("octo-cat"))));
+        // A blank login matches nothing — items with no author included.
+        let mut fresh = vec![
+            parse_my_work(GH_PR_FIXTURE, true).unwrap(),
+            parse_my_work(GH_FIXTURE, false).unwrap(),
+        ];
+        mark_authored(&mut fresh, "");
+        assert!(fresh
+            .iter()
+            .flat_map(|l| l.items.iter())
+            .all(|i| !i.created_by_me));
     }
 
     #[test]
@@ -392,6 +452,7 @@ mod tests {
             keys,
             [
                 "authorLogin",
+                "createdByMe",
                 "host",
                 "isDraft",
                 "isPullRequest",
@@ -424,6 +485,8 @@ mod tests {
                 "authorLogin": "octo-cat",
                 // Set only by the reviewed-by read, which this parse never runs.
                 "reviewedByMe": false,
+                // Set only against the viewer login, likewise after the parse.
+                "createdByMe": false,
             })
         );
 
